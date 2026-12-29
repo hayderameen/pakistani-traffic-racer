@@ -39,8 +39,9 @@ export function engineLoop(e: EngineTune, sampleRate: number): Float32Array<Arra
         const blast = (1 - Math.exp(-u / rise)) * Math.exp(-u / 34); // valve opens, pressure rushes out
         const suck = Math.exp(-(((u - 125) / 30) ** 2)) * 0.22;
         const push = Math.exp(-(((u - 205) / 38) ** 2)) * 0.16; // piston pushes the rest out
+        const tick = e.knock * 0.5 * Math.exp(-u / 9) * Math.sin(u * 2.3) * (0.7 + rand() * 0.3); // diesel clatter
         const hiss = blast * rand() * (0.05 + e.rough * 0.22);
-        side[(start + k + side.length) % side.length] += power * (blast - suck + push + hiss);
+        side[(start + k + side.length) % side.length] += power * (blast - suck + push + hiss + tick);
       }
     }
   }
@@ -117,6 +118,10 @@ export class EngineVoice {
   private crackle = 0; // seconds of popping left
   private lastTime = 0;
   private nextPop = 0;
+  private grunt: GainNode;
+  private motor: OscillatorNode;
+  private motorLevel: GainNode;
+  private out: AudioNode;
   private shifting = 0; // moment the current gear change ends
 
   constructor(private ctx: BaseAudioContext, private e: EngineTune, private noise: AudioBuffer, out: AudioNode) {
@@ -161,10 +166,47 @@ export class EngineVoice {
     this.level = ctx.createGain();
     this.level.gain.value = 0;
     this.src.connect(this.drive).connect(scale).connect(strain).connect(pipes).connect(thump).connect(open).connect(this.tone).connect(steady).connect(this.level).connect(out);
+    // grunt: the low part of the engine, strained hard, so it is felt even on small speakers
+    const low = ctx.createBiquadFilter();
+    low.type = 'lowpass';
+    low.frequency.value = 150 + (1 - e.depth) * 110;
+    low.Q.value = 1.1;
+    const growl = ctx.createWaveShaper();
+    growl.curve = Float32Array.from({ length: 1025 }, (_, i) => {
+      const x = (i / 512 - 1) * 5;
+      return Math.tanh(x + 0.35) - Math.tanh(0.35);
+    });
+    growl.oversample = '2x';
+    const chest = ctx.createBiquadFilter();
+    chest.type = 'peaking';
+    chest.frequency.value = 170 - e.depth * 50;
+    chest.Q.value = 0.8;
+    chest.gain.value = 5;
+    const trim = ctx.createBiquadFilter();
+    trim.type = 'lowpass';
+    trim.frequency.value = 900;
+    this.grunt = ctx.createGain();
+    this.grunt.gain.value = 0;
+    this.drive.connect(low).connect(growl).connect(chest).connect(trim).connect(this.grunt).connect(this.level);
+    // clatter and valve gear come straight from the engine, not through the pipes
+    const metal = ctx.createBiquadFilter();
+    metal.type = 'highpass';
+    metal.frequency.value = 1300;
+    const metalLevel = ctx.createGain();
+    metalLevel.gain.value = 0.03 + e.rough * 0.05 + e.knock * 0.4;
+    this.src.connect(metal).connect(metalLevel).connect(steady);
+    // hybrid motor
+    this.motor = ctx.createOscillator();
+    this.motor.type = 'triangle';
+    this.motorLevel = ctx.createGain();
+    this.motorLevel.gain.value = 0;
+    this.motor.connect(this.motorLevel).connect(out);
+    this.motor.start();
+    this.out = this.level;
     this.src.start();
   }
 
-  update(rpm: number, gear: number, gas: boolean, volume: number, now = this.ctx.currentTime): void {
+  update(rpm: number, gear: number, gas: boolean, volume: number, now = this.ctx.currentTime, kmh = 60): void {
     const e = this.e;
     const dt = Math.min(0.1, Math.max(0, now - this.lastTime));
     this.lastTime = now;
@@ -179,43 +221,97 @@ export class EngineVoice {
     const open = 700 + e.bark * 1500 + share * (1500 + e.bark * 4500) + this.load * (700 + e.bark * 2200);
     this.tone.frequency.setTargetAtTime(open, now, 0.05);
     const loud = 1.7 * (0.42 + share * 0.3 + this.load * 0.28) * e.volume * (0.6 + e.bark * 0.4);
-    this.level.gain.setTargetAtTime(volume * loud, now, 0.05);
+    const quiet = 1 - e.electric * 0.65 * Math.max(0, 1 - kmh / 70) * (1 - this.load * 0.5); // hybrids creep about on the motor
+    this.level.gain.setTargetAtTime(volume * loud * quiet, now, 0.05);
+    this.grunt.gain.setTargetAtTime(e.grunt * (0.05 + this.load * 0.3 * (1 - share ** 4 * 0.8)), now, 0.05);
+    this.motor.frequency.setTargetAtTime(180 + kmh * 11, now, 0.05);
+    this.motorLevel.gain.setTargetAtTime(volume * e.electric * (0.012 + this.load * 0.03) * Math.min(1, kmh / 25), now, 0.08);
 
-    // changing up under power: a short cut, then the bark as it comes back
+    const sporty = e.gearbox === 'sport' || e.gearbox === 'dct';
     if (gear > this.gear && gas && volume > 0) {
-      this.shifting = now + 0.13;
-      this.drive.gain.setTargetAtTime(strain * 0.25, now, 0.012);
-      this.drive.gain.setTargetAtTime(strain * (1 + e.bark * 0.3), now + 0.07, 0.015);
-      if (e.pops > 0.4) this.pop(now + 0.075, 0.9 * e.pops);
+      // changing up: power is cut, revs drop, then it comes back
+      const cut = { manual: 0.26, auto: 0.13, sport: 0.075, dct: 0.045, cvt: 0 }[e.gearbox];
+      const left = { manual: 0.12, auto: 0.5, sport: 0.2, dct: 0.2, cvt: 1 }[e.gearbox];
+      this.shifting = now + cut + 0.07;
+      this.drive.gain.setTargetAtTime(strain * left, now, 0.012);
+      this.drive.gain.setTargetAtTime(strain * (sporty ? 1.15 + e.bark * 0.35 : 1), now + cut, sporty ? 0.012 : 0.05);
+      if (e.gearbox === 'manual') this.clunk(now + cut * 0.55, volume);
+      if (sporty && share > 0.6) this.bang(now + cut * 0.6, (0.35 + e.bangs * 0.65) * e.bark);
+    } else if (gear < this.gear && volume > 0 && kmh > 25) {
+      // changing down: a blip of throttle to match the revs, and a grumble behind it when slowing
+      this.shifting = now + 0.16;
+      this.drive.gain.setTargetAtTime(strain + (sporty ? 1.6 : 0.6) * (0.3 + e.bark), now, 0.018);
+      this.drive.gain.setTargetAtTime(strain, now + 0.1, 0.05);
+      if (e.gearbox === 'manual') this.clunk(now, volume);
+      if (!gas && e.bangs > 0.3) { this.bang(now + 0.12, e.bangs * (0.4 + Math.random() * 0.4)); this.crackle = Math.max(this.crackle, 0.5); }
     }
     this.gear = gear;
-    // lifting off at high revs: unburnt fuel crackles in the pipes
-    if (!gas && before > 0.6 && this.load <= 0.6 && share > 0.45 && e.pops > 0) this.crackle = 0.5 + share * 1.1;
+    // lifting off at high revs: unburnt fuel goes off in the hot pipes. Bangs first, then crackle.
+    if (!gas && before > 0.6 && this.load <= 0.6 && share > 0.45 && volume > 0) {
+      if (e.pops > 0) this.crackle = 0.5 + share * 1.3;
+      if (e.bangs > 0.3 && share > 0.55) {
+        let at = now + 0.06;
+        for (let i = 0; i < 1 + Math.round(e.bangs * share * 2.4); i++) {
+          this.bang(at, e.bangs * (0.65 + Math.random() * 0.5));
+          at += 0.07 + Math.random() * 0.17;
+        }
+      }
+    }
     if (gas || volume <= 0) this.crackle = 0;
     if (this.crackle > 0) {
       this.crackle -= dt;
       this.nextPop -= dt;
       if (this.nextPop <= 0) {
         this.pop(now, e.pops * (0.45 + Math.random() * 0.75));
-        this.nextPop = 0.035 + Math.random() * 0.13;
+        this.nextPop = 0.03 + Math.random() * 0.12;
       }
     }
   }
 
-  private pop(at: number, strength: number): void {
+  /** One snap of crackle, heard through the pipes. */
+  private pop(at: number, strength: number, seconds = 0.03, to: AudioNode = this.drive): void {
     const src = this.ctx.createBufferSource();
     src.buffer = this.noise;
     const shape = this.ctx.createGain();
     shape.gain.setValueAtTime(strength * 3.2, at);
-    shape.gain.exponentialRampToValueAtTime(0.01, at + 0.03);
-    src.connect(shape).connect(this.drive);
-    src.start(at, Math.random() * 0.8, 0.035);
+    shape.gain.exponentialRampToValueAtTime(0.01, at + seconds);
+    src.connect(shape).connect(to);
+    src.start(at, Math.random() * 0.8, seconds + 0.005);
     src.onended = () => shape.disconnect();
+  }
+
+  /** A proper bang: a sharp crack with a thump under it. */
+  private bang(at: number, strength: number): void {
+    if (strength <= 0.05) return;
+    this.pop(at, strength * 2.6, 0.06);
+    const thump = this.ctx.createOscillator();
+    thump.frequency.setValueAtTime(210, at);
+    thump.frequency.exponentialRampToValueAtTime(58, at + 0.09);
+    const shape = this.ctx.createGain();
+    shape.gain.setValueAtTime(0, at);
+    shape.gain.linearRampToValueAtTime(strength * 0.95, at + 0.004);
+    shape.gain.exponentialRampToValueAtTime(0.001, at + 0.13);
+    thump.connect(shape).connect(this.out);
+    thump.start(at);
+    thump.stop(at + 0.14);
+    thump.onended = () => shape.disconnect();
+  }
+
+  /** Gear lever and clutch. */
+  private clunk(at: number, volume: number): void {
+    const f = this.ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 420;
+    f.Q.value = 2.5;
+    f.connect(this.out);
+    this.pop(at, volume * 0.35, 0.045, f);
   }
 
   stop(): void {
     this.src.stop();
     this.src.disconnect();
+    this.motor.stop();
+    this.motorLevel.disconnect();
     this.level.disconnect();
   }
 }

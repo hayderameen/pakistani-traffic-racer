@@ -22,6 +22,7 @@ export interface RoadMap {
   /** concrete median position, if the road is divided */
   medianX: number | null;
   traffic: Partial<Record<VehicleId, number>>; // how common each vehicle is
+  potholesPerKm: number;
   bend: number; // sharpest curve (1 / radius)
   hill: number;
   look: {
@@ -46,7 +47,7 @@ export const MAPS: RoadMap[] = [
       { x: 18, dir: -1, speed: 0.88 },
     ],
     minX: -7.4, maxX: 5.4, roadLeft: -8.8, roadRight: 23.2, medianX: 7.2,
-    traffic: roadTuning.motorway.mix,
+    traffic: roadTuning.motorway.mix, potholesPerKm: roadTuning.motorway.potholesPerKm,
     bend: 1 / roadTuning.motorway.bendRadius, hill: 1 / roadTuning.motorway.hillRadius,
     look: {
       skyTop: 0x4f93d2, horizon: 0xd9e4e6, ground: 0x93a158, groundFar: 0xa9ad72, hills: 0x9aa8a8,
@@ -56,7 +57,7 @@ export const MAPS: RoadMap[] = [
   {
     id: 'gt-road',
     name: 'GT Road',
-    blurb: 'Two-way traffic with rickshaws and bikes. Overtake at your own risk.',
+    blurb: 'Two-way traffic, rickshaws, bikes and potholes. Overtake at your own risk.',
     lanes: [
       { x: -5.4, dir: 1, speed: 0.85 },
       { x: -1.8, dir: 1, speed: 1 },
@@ -64,7 +65,7 @@ export const MAPS: RoadMap[] = [
       { x: 5.4, dir: -1, speed: 0.85 },
     ],
     minX: -8.2, maxX: 8.2, roadLeft: -9.6, roadRight: 9.6, medianX: null,
-    traffic: roadTuning.gtRoad.mix,
+    traffic: roadTuning.gtRoad.mix, potholesPerKm: roadTuning.gtRoad.potholesPerKm,
     bend: 1 / roadTuning.gtRoad.bendRadius, hill: 1 / roadTuning.gtRoad.hillRadius,
     look: {
       skyTop: 0x6fa3cc, horizon: 0xe8dcc3, ground: 0xa89765, groundFar: 0xbfae80, hills: 0xc9bfa9,

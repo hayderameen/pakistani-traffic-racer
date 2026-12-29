@@ -2,6 +2,7 @@ import { KMH, tune } from '../config';
 import { type CarType, pullAt } from './cars';
 import { Engine } from './engine';
 import { bendAt, type RoadMap } from './maps';
+import { type Potholes, wheelOver } from './potholes';
 
 export interface Controls {
   steer: number; // -1 left … 1 right
@@ -28,6 +29,13 @@ export class Player {
   /** 0 = all wheels down, 1 = gone over */
   tip = 0;
   tipSide = 1;
+  /** 1 = just hit a pothole hard, fading to 0: the steering is vague meanwhile */
+  rattle = 0;
+  /** Body bouncing on its springs, for drawing: metres up, and radians nose-down. */
+  heave = 0;
+  dive = 0;
+  private heaveSpeed = 0;
+  private diveSpeed = 0;
   readonly engine = new Engine();
 
   constructor(readonly car: CarType) {}
@@ -41,6 +49,7 @@ export class Player {
     this.v = tune.driving.startKmh * KMH; // rolling start
     this.vx = this.steer = this.accel = 0;
     this.lean = this.leanSpeed = this.tip = 0;
+    this.rattle = this.heave = this.dive = this.heaveSpeed = this.diveSpeed = 0;
     this.braking = this.scraping = false;
     this.engine.reset(this.car.tune);
   }
@@ -65,7 +74,7 @@ export class Player {
     const moving = Math.min(1, this.v / 14); // no sideways movement when parked
     const push = -bendAt(map, this.s) * this.v * this.v * tune.driving.curvePull;
     const target = this.steer * t.sideSpeed * moving + push;
-    const loose = 1 - tune.rollover.looseness * Math.min(1, this.instability);
+    const loose = (1 - tune.rollover.looseness * Math.min(1, this.instability)) * (1 - tune.potholes.looseness * Math.min(1, this.rattle));
     const before = this.vx;
     this.vx += (target - this.vx) * (1 - Math.exp(-(crashed ? 1.5 : t.grip * loose) * dt));
     this.sway(dt, this.vx - before, crashed);
@@ -79,6 +88,42 @@ export class Player {
       this.scraping = Math.abs(this.vx) > 1 && this.v > 5;
       this.vx = 0;
       if (this.scraping) this.v *= Math.exp(-0.9 * dt);
+    }
+  }
+
+  /** Checks every wheel against the holes. Returns the hardest hit (0 if none) and which side it was on. */
+  bumps(dt: number, holes: Potholes, out: { force: number; drop: number; side: number }): void {
+    const t = tune.potholes;
+    const w = Math.PI * 2 * 2.1; // springs: about two bounces a second, dying away quickly
+    this.heaveSpeed += (-w * w * this.heave - 0.5 * w * this.heaveSpeed) * dt;
+    this.heave += this.heaveSpeed * dt;
+    this.diveSpeed += (-w * w * this.dive - 0.55 * w * this.diveSpeed) * dt;
+    this.dive += this.diveSpeed * dt;
+    this.rattle *= Math.exp(-dt / 0.45);
+    out.force = out.drop = out.side = 0;
+    if (!holes.any) return;
+    const moved = this.s - this.prevS;
+    if (moved <= 0) return;
+    const { suspension, bodyRoll } = this.car.tune;
+    const radius = 0.29 + (this.height - 1.4) * 0.16; // tall cars have bigger wheels
+    for (const h of holes.pool) {
+      if (!h.active || Math.abs(h.s - this.s) > 4 || Math.abs(h.x - this.x) > 3) continue;
+      for (const end of [1, -1]) {
+        const at = this.s + end * this.length * 0.29;
+        if (at < h.s || at - moved >= h.s) continue; // this axle is not crossing the middle of the hole right now
+        for (const side of [-1, 1]) {
+          const k = wheelOver(h, this.x + side * this.width * 0.42, this.v, radius, suspension);
+          if (!k) continue;
+          this.v *= 1 - t.slowdown * Math.min(1.4, k.force);
+          this.vx += side * t.pull * k.force * (end === 1 ? 1 : 0.5);
+          this.leanSpeed -= side * t.sway * k.force * bodyRoll;
+          this.rattle = Math.min(1.3, Math.max(this.rattle, k.force * 1.3));
+          this.heaveSpeed -= k.force * 0.55 + k.drop * 2;
+          this.diveSpeed += end * (k.force * 0.55 + k.drop * 2);
+          out.drop = Math.max(out.drop, k.drop);
+          if (k.force > out.force) { out.force = k.force; out.side = side; }
+        }
+      }
     }
   }
 

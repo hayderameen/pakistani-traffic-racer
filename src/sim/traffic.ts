@@ -1,6 +1,7 @@
 import { KMH, type TrafficLevel, trafficLevels, tune } from '../config';
 import type { RoadMap } from './maps';
 import type { Player } from './player';
+import { type Pothole, type Potholes, wheelOver } from './potholes';
 import { Rng } from './rng';
 import { VEHICLE_TYPES } from './vehicleTypes';
 
@@ -34,7 +35,20 @@ export class Vehicle {
   flash = false; // oncoming driver flashing headlights at you
   wrecked = false;
   heardHorn = false;
+  // potholes
+  careful = false; // looks out for them
+  base = 0; // where it would be without dodging
+  dodge = 0; // metres aside, always within its own lane
+  dodgeTo = 0;
+  look = 0; // time until it checks the road ahead again
+  ease = 0; // speed it wants to slow to for a hole, 0 = none
+  jolt = 0; // seconds of slowing left after a hit
+  hop = 9; // seconds since the last hit, for drawing
+  hopSize = 0;
+  hopSide = 0;
 }
+
+const AHEAD: Pothole[] = []; // scratch list, reused
 
 export class Traffic {
   readonly pool: Vehicle[] = Array.from({ length: MAX_VEHICLES }, () => new Vehicle());
@@ -43,7 +57,7 @@ export class Traffic {
   private typeWeights: number[] = [];
 
   /** `level` may be swapped while driving: new vehicles and new decisions follow it. */
-  constructor(private map: RoadMap, private rng: Rng, public level: TrafficLevel = trafficLevels.normal) {
+  constructor(private map: RoadMap, private rng: Rng, public level: TrafficLevel = trafficLevels.normal, private holes?: Potholes) {
     this.typeWeights = VEHICLE_TYPES.map((t) => map.traffic[t.id] ?? 0);
   }
 
@@ -60,11 +74,13 @@ export class Traffic {
   }
 
   step(dt: number, player: Player, horn: boolean): void {
+    this.holes?.update(player.s);
     for (const v of this.pool) {
       if (!v.active) continue;
       v.prevX = v.x;
       v.prevS = v.s;
       this.drive(v, dt, player, horn);
+      if (this.holes?.any) this.roughRoad(v, dt, player);
       const ahead = v.s - player.s;
       if (ahead < (v.dir === 1 ? -DROP_BEHIND : -50) || ahead > SPAWN_AHEAD + 180) v.active = false;
     }
@@ -121,6 +137,8 @@ export class Traffic {
     const closing = v.v - leadSpeed;
     const wanted = 2.5 + Math.max(0, v.v * tune.traffic.followTime * this.level.followTime + (v.v * closing) / (2 * Math.sqrt(accel * 3)));
     let a = accel * (1 - Math.pow(v.v / wish, 4) - Math.pow(wanted / Math.max(0.3, gap), 2));
+    if (v.ease > 0 && v.v > v.ease) a = Math.min(a, -2.6); // slowing for a pothole
+    if (v.jolt > 0) { v.jolt -= dt; a = Math.min(a, -3.5); }
     a = Math.max(-maxBrake, Math.min(accel, a));
     v.braking = a < -1.2;
     v.v = Math.max(0, v.v + a * dt);
@@ -130,7 +148,8 @@ export class Traffic {
     if (v.change === Change.Moving) {
       v.timer += dt;
       const k = Math.min(1, v.timer / v.moveTime);
-      v.x = v.fromX + (lanes[v.lane].x - v.fromX) * k * k * (3 - 2 * k);
+      v.base = v.fromX + (lanes[v.lane].x - v.fromX) * k * k * (3 - 2 * k);
+      v.x = v.base + v.dodge;
       if (k >= 1) v.change = Change.None;
       return;
     }
@@ -140,7 +159,8 @@ export class Traffic {
         if (this.laneFree(v, v.lane, player)) {
           v.change = Change.Moving;
           v.timer = 0;
-          v.fromX = v.x;
+          v.fromX = v.base;
+          v.dodgeTo = 0;
         } else {
           v.change = Change.None;
           v.lane = this.laneAt(v);
@@ -169,6 +189,77 @@ export class Traffic {
       if (!this.tryChange(v, 1, player, signal)) this.tryChange(v, -1, player, signal);
     } else if (this.rng.next() < tune.traffic.randomLaneChanges * this.level.laneChanges * wait) {
       this.tryChange(v, this.rng.next() < 0.6 ? -1 : 1, player, signal);
+    }
+  }
+
+  // ---- potholes -----------------------------------------------------------
+
+  /** Steers round holes where it can, slows for the ones it can't, and bounces through the rest. */
+  private roughRoad(v: Vehicle, dt: number, player: Player): void {
+    const type = VEHICLE_TYPES[v.type];
+    const track = type.width > 1 ? type.width * 0.42 : 0; // a motorbike has its wheels in line
+    v.hop += dt;
+    v.look -= dt;
+    if (v.look <= 0 && !v.wrecked) {
+      v.look = 0.2;
+      v.ease = 0;
+      if (v.careful && v.change !== Change.Moving) this.pickLine(v, track, player);
+      else v.dodgeTo = 0;
+    }
+    const step = 1.7 * dt * Math.min(1, v.v / 5);
+    v.dodge += Math.max(-step, Math.min(step, v.dodgeTo - v.dodge));
+    v.x = v.base + v.dodge;
+
+    const moved = Math.abs(v.s - v.prevS);
+    for (const h of this.holes!.pool) {
+      if (!h.active || Math.abs(h.s - v.s) > type.length || Math.abs(h.x - v.x) > 2.6) continue;
+      for (const end of [1, -1]) {
+        const past = (v.s - h.s) * v.dir + end * type.length * 0.3;
+        if (past < 0 || past >= moved) continue;
+        for (const side of track ? [-1, 1] : [1]) {
+          const k = wheelOver(h, v.x + side * track, v.v, type.length > 7 ? 0.5 : 0.3, type.toughness);
+          if (!k || k.force < 0.03) continue;
+          v.jolt = Math.max(v.jolt, Math.min(0.7, k.force * 0.6));
+          if (v.hop > 0.25 || k.force > v.hopSize) { v.hopSize = Math.min(1.3, k.force); v.hopSide = side * (track ? 1 : 0.4); v.hop = 0; }
+        }
+      }
+    }
+  }
+
+  /** Finds the smallest swerve inside its own lane that misses every hole just ahead. */
+  private pickLine(v: Vehicle, track: number, player: Player): void {
+    const t = tune.potholes;
+    const type = VEHICLE_TYPES[v.type];
+    const reach = Math.min(70, 10 + v.v * t.noticeTime);
+    AHEAD.length = 0;
+    for (const h of this.holes!.pool) {
+      const d = (h.s - v.s) * v.dir;
+      if (h.active && d > -type.length * 0.4 && d < reach && Math.abs(h.x - v.base) < 3.2) AHEAD.push(h);
+    }
+    if (!AHEAD.length) { v.dodgeTo = 0; return; }
+    const room = Math.max(0, Math.min(1.25, (3.6 - type.width) / 2 - 0.08));
+    const besideYou = Math.abs(player.s - v.s) < (type.length + player.length) / 2 + 8;
+    const cost = (offset: number): number => {
+      const x = v.base + offset;
+      if (besideYou && Math.abs(player.x - x) < (type.width + player.width) / 2 + 0.35 && Math.abs(player.x - x) < Math.abs(player.x - v.x)) return 1e6;
+      let bad = 0;
+      for (const h of AHEAD) {
+        for (const side of track ? [-1, 1] : [1]) if (Math.abs(x + side * track - h.x) < h.rx + 0.16) bad += h.rx;
+      }
+      return bad;
+    };
+    let best = 0;
+    let least = Infinity;
+    for (let i = 0; i <= 14; i++) {
+      const offset = (i / 7 - 1) * room;
+      const c = cost(offset) * 10 + Math.abs(offset - v.dodge) * 0.5 + Math.abs(offset) * 0.1;
+      if (c < least) { least = c; best = offset; }
+    }
+    v.dodgeTo = best;
+    if (least > 3.5 && least < 1e6) {
+      // A big one it cannot miss: slow down, unless that would block the road alongside someone else
+      const beside = this.pool.some((o) => o.active && o !== v && o.dir === v.dir && o.lane !== v.lane && Math.abs(o.s - v.s) < 26);
+      if (!beside) v.ease = t.crawlKmh * KMH;
     }
   }
 
@@ -333,7 +424,10 @@ export class Traffic {
     v.color = this.rng.next();
     v.dir = L.dir;
     v.lane = lane;
-    v.x = v.prevX = L.x;
+    v.x = v.prevX = v.base = L.x;
+    v.dodge = v.dodgeTo = v.look = v.ease = v.jolt = v.hopSize = 0;
+    v.hop = 9;
+    v.careful = ((v.color * 97) % 1) < tune.potholes.dodgers;
     v.s = v.prevS = s;
     v.wish = wish;
     v.v = speed;

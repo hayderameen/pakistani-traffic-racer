@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
+  BoxGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
   MeshLambertMaterial, PlaneGeometry, Quaternion, type Scene, Vector3,
 } from 'three';
 import { tune } from '../config';
@@ -13,6 +13,8 @@ import type { Models } from './vehicleModels';
 const M = new Matrix4();
 const LAMP = new Matrix4();
 const Q = new Quaternion();
+const TILT = new Quaternion();
+const E = new Euler(0, 0, 0, 'YXZ');
 const P = new Vector3();
 const S = new Vector3(1, 1, 1);
 const UP = new Vector3(0, 1, 0);
@@ -109,9 +111,13 @@ export class VehicleView {
       const model = this.models[type.id];
       const x = lerp(v.prevX, v.x, k);
       const z = playerS - lerp(v.prevS, v.s, k);
-      const drift = v.change === Change.Moving ? (v.x - v.prevX) * 60 : 0;
+      const drift = (v.x - v.prevX) * 60;
       const yaw = (v.dir === 1 ? 0 : Math.PI) - v.dir * Math.atan2(drift, Math.max(6, v.v)) * 1.2;
-      M.compose(P.set(x, 0, z), Q.setFromAxisAngle(UP, yaw), S.set(1, 1, 1));
+      Q.setFromAxisAngle(UP, yaw);
+      const hit = v.hop < 1.2 ? v.hopSize * Math.exp(-3.4 * v.hop) : 0; // still bouncing after a pothole
+      const bounce = Math.sin(v.hop * 15);
+      TILT.setFromEuler(E.set(hit * bounce * 0.05, yaw, -hit * v.hopSide * Math.cos(v.hop * 12) * 0.075));
+      M.compose(P.set(x, hit * Math.max(0, bounce) * 0.13, z), hit ? TILT : Q, S.set(1, 1, 1));
       const i = this.counts[v.type]++;
       const body = this.bodies[v.type];
       body.setMatrixAt(i, M);
@@ -178,7 +184,8 @@ export class VehicleView {
 
     // Body leaning on its springs while all four wheels stay down
     const lean = Math.max(-0.2, Math.min(0.2, p.lean * 0.085));
-    this.shell.rotation.set(this.pitch, 0, lean);
+    this.shell.rotation.set(this.pitch - Math.max(-0.09, Math.min(0.09, p.dive)), 0, lean);
+    this.shell.position.y = Math.max(-0.07, Math.min(0.16, p.heave));
     this.shell.position.x = -Math.sin(lean) * 0.35; // leans about a point near the axles
 
     // Two wheels in the air, then over. The car turns about its outer wheels.

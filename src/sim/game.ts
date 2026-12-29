@@ -2,6 +2,7 @@ import { KMH, type TrafficLevel, tune } from '../config';
 import type { CarType } from './cars';
 import type { RoadMap } from './maps';
 import { Player, type Controls } from './player';
+import { Potholes } from './potholes';
 import { Rng } from './rng';
 import { Traffic } from './traffic';
 import { VEHICLE_TYPES } from './vehicleTypes';
@@ -11,6 +12,8 @@ export const STEP = 1 / 60;
 export interface GameEvents {
   nearMiss?(points: number, combo: number, oncoming: boolean): void;
   bump?(): void;
+  /** force: 0 = glided over, 1 = hard hit */
+  pothole?(force: number, side: number, drop: number): void;
   crash?(rolled: boolean): void;
 }
 
@@ -22,6 +25,7 @@ export interface GameEvents {
 export class Game {
   readonly player: Player;
   readonly traffic: Traffic;
+  readonly potholes: Potholes;
   score = 0;
   combo = 0;
   comboTimer = 0;
@@ -31,10 +35,12 @@ export class Game {
   rolled = false; // ended by rolling over
   time = 0;
   private bumpCooldown = 0;
+  private knock = { force: 0, drop: 0, side: 0 };
 
   constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel) {
     this.player = new Player(car);
-    this.traffic = new Traffic(map, new Rng(seed), level);
+    this.potholes = new Potholes(map, seed, level);
+    this.traffic = new Traffic(map, new Rng(seed), level, this.potholes);
     const own = map.lanes.filter((l) => l.dir === 1);
     this.player.reset(own[Math.floor(own.length / 2)].x);
     this.traffic.reset(this.player);
@@ -44,6 +50,8 @@ export class Game {
     const dt = STEP;
     this.time += dt;
     this.player.step(dt, controls, this.map, this.crashed);
+    this.player.bumps(dt, this.potholes, this.knock);
+    if (this.knock.drop > 0.004 && !this.crashed) this.events.pothole?.(this.knock.force, this.knock.side, this.knock.drop);
     this.traffic.step(dt, this.player, controls.horn && !this.crashed);
     if (this.crashed) return;
     if (this.player.tip >= 1) {

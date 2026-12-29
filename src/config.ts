@@ -59,6 +59,25 @@ export const tune = {
     hornRange: 55, // drivers this close in front hear your horn
   },
 
+  /** POTHOLES: which roads have them is `potholesPerKm` under each road further down */
+  potholes: {
+    amount: 1, // 0 = none anywhere, 2 = twice as many
+    smallest: 0.18, // metres from the middle to the edge
+    biggest: 1.15,
+    patches: 0.4, // chance (0 to 1) that a hole has others around it
+    wet: 0.35, // share of the bigger ones that are full of water
+    glideDepth: 0.012, // a wheel that falls less than this (metres) hardly notices; higher = easier to glide over
+    springPush: 60, // how quickly springs push a wheel down into a hole (m/s²); lower = you glide over bigger ones
+    slowdown: 0.07, // speed lost per wheel in a hard hit; 0.07 = 7%
+    pull: 1.9, // how hard a hit on one side drags the car that way (m/s)
+    sway: 1.7, // how much a hit on one side rocks the body, which can help roll a tippy car
+    looseness: 0.55, // how vague the steering goes just after a hit
+    shake: 1, // camera shake
+    dodgers: 0.65, // share of drivers who look out for potholes; the rest drive straight in
+    noticeTime: 2.4, // seconds ahead that a careful driver spots one
+    crawlKmh: 38, // speed drivers slow to for a big one they cannot steer round
+  },
+
   /** SCORING AND CRASHES */
   scoring: {
     nearMissGap: 0.9, // metres between the two cars' sides
@@ -72,7 +91,7 @@ export const tune = {
   },
 
   /** SOUND, 0 to 1 */
-  sound: { master: 0.5, engine: 0.6, wind: 0.5, horn: 0.4, tyres: 0.8 },
+  sound: { master: 0.5, engine: 0.6, wind: 0.5, horn: 0.4, tyres: 0.8, potholes: 0.9 },
 };
 
 /**
@@ -85,19 +104,23 @@ export const tune = {
  *  fairness     : room they leave before cutting in on you
  *  followTime   : gap they keep to the car in front; lower = tailgating
  *  speedSpread  : extra difference between slow and fast drivers; 0.2 = up to 20% either way
+ *  potholes     : how many potholes, on roads that have them
  *  noSignal     : share of lane changes (0 to 1) made with almost no indicating
  */
 export interface TrafficLevel {
   name: string; about: string;
-  density: number; laneChanges: number; signalTime: number; fairness: number; followTime: number; speedSpread: number; noSignal: number;
+  density: number; laneChanges: number; signalTime: number; fairness: number; followTime: number; speedSpread: number; noSignal: number; potholes: number;
 }
 export const trafficLevels = {
-  calm: { name: 'Calm', about: 'Open road, patient drivers.', density: 0.6, laneChanges: 0.5, signalTime: 1.3, fairness: 1.3, followTime: 1.4, speedSpread: 0, noSignal: 0 },
-  normal: { name: 'Normal', about: 'An ordinary day.', density: 1, laneChanges: 1, signalTime: 1, fairness: 1, followTime: 1, speedSpread: 0, noSignal: 0 },
-  busy: { name: 'Busy', about: 'Rush hour. Less room, less patience.', density: 1.2, laneChanges: 2.5, signalTime: 0.8, fairness: 0.85, followTime: 0.85, speedSpread: 0.08, noSignal: 0.15 },
-  chaos: { name: 'Chaos', about: 'Packed. Sudden lane changes, few indicators.', density: 1.45, laneChanges: 6, signalTime: 0.5, fairness: 0.6, followTime: 0.7, speedSpread: 0.2, noSignal: 0.5 },
+  calm: { name: 'Calm', about: 'Open road, patient drivers.', density: 0.6, laneChanges: 0.5, signalTime: 1.3, fairness: 1.3, followTime: 1.4, speedSpread: 0, noSignal: 0, potholes: 0.6 },
+  normal: { name: 'Normal', about: 'An ordinary day.', density: 1, laneChanges: 1, signalTime: 1, fairness: 1, followTime: 1, speedSpread: 0, noSignal: 0, potholes: 1 },
+  busy: { name: 'Busy', about: 'Rush hour. Less room, less patience.', density: 1.2, laneChanges: 2.5, signalTime: 0.8, fairness: 0.85, followTime: 0.85, speedSpread: 0.08, noSignal: 0.15, potholes: 1.3 },
+  chaos: { name: 'Chaos', about: 'Packed. Sudden lane changes, few indicators.', density: 1.45, laneChanges: 6, signalTime: 0.5, fairness: 0.6, followTime: 0.7, speedSpread: 0.2, noSignal: 0.5, potholes: 1.9 },
 } satisfies Record<string, TrafficLevel>;
 export type TrafficLevelId = keyof typeof trafficLevels;
+
+/** manual = slow change with a clunk, auto = smooth, sport = quick with a crack, dct = instant with a crack, cvt = no gears */
+export type Gearbox = 'manual' | 'auto' | 'sport' | 'dct' | 'cvt';
 
 /**
  * YOUR CARS
@@ -113,96 +136,99 @@ export type TrafficLevelId = keyof typeof trafficLevels;
  *  grip          : how quickly the car follows its wheels; low = floaty
  *  bodyRoll      : how much the body leans; 0 = flat, 2 = very soft
  *  stability     : how hard it is to roll over; about 1 = easy to tip, 3 = almost never
+ *  suspension    : how well it soaks up potholes; 0.7 = low and small wheels, 1.6 = Land Cruiser
  *
  *  engine: cylinders, idle and redline rpm, gears (1 = CVT automatic, holds its revs),
  *          depth (0 = thin and buzzy, 1 = deep), rough (0 = smooth, 1 = coarse),
+ *          gearbox (see Gearbox above), grunt (0 to 1, chesty low growl under power), bangs (0 to 1, loud ones on lift-off and gear changes),
+ *          knock (0 to 1, diesel clatter), electric (0 to 1, hybrid: motor whine, engine quieter in town),
  *          bark (0 = quiet family exhaust, 1 = loud open AMG exhaust), pops (0 to 1, crackle when you lift off),
  *          turbo (0 to 1), volume. 8 cylinders burble like a real V8. Changes are heard from the next run.
  */
 export const cars = {
   alto: {
-    name: 'Suzuki Alto', topSpeedKmh: 140, zeroTo100: 19.2, reserve: 1, braking: 11.5, sideSpeed: 8, steerResponse: 10, grip: 6.5, bodyRoll: 1.55, stability: 1,
-    engine: { cylinders: 3, idle: 950, redline: 7000, gears: 5, depth: 0.1, rough: 0.7, bark: 0.12, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Suzuki Alto', topSpeedKmh: 140, zeroTo100: 19.2, reserve: 1, braking: 11.5, sideSpeed: 8, steerResponse: 10, grip: 6.5, bodyRoll: 1.55, stability: 1, suspension: 0.7,
+    engine: { gearbox: 'manual' as Gearbox, cylinders: 3, idle: 950, redline: 7000, gears: 5, depth: 0.1, rough: 0.7, bark: 0.12, pops: 0, grunt: 0.15, bangs: 0, knock: 0.1, electric: 0, turbo: 0, volume: 0.9 },
   },
   swift: {
-    name: 'Suzuki Swift', topSpeedKmh: 175, zeroTo100: 12.2, reserve: 1, braking: 13, sideSpeed: 8.8, steerResponse: 11.5, grip: 8, bodyRoll: 1.15, stability: 1.15,
-    engine: { cylinders: 4, idle: 850, redline: 6500, gears: 5, depth: 0.25, rough: 0.35, bark: 0.2, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Suzuki Swift', topSpeedKmh: 175, zeroTo100: 12.2, reserve: 1, braking: 13, sideSpeed: 8.8, steerResponse: 11.5, grip: 8, bodyRoll: 1.15, stability: 1.15, suspension: 0.85,
+    engine: { gearbox: 'manual' as Gearbox, cylinders: 4, idle: 850, redline: 6500, gears: 5, depth: 0.25, rough: 0.35, bark: 0.2, pops: 0, grunt: 0.25, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   corolla: {
-    name: 'Toyota Corolla Grande', topSpeedKmh: 185, zeroTo100: 9.8, reserve: 1, braking: 13.5, sideSpeed: 8.3, steerResponse: 9.5, grip: 8, bodyRoll: 1.05, stability: 2.1,
-    engine: { cylinders: 4, idle: 750, redline: 6400, gears: 1, depth: 0.4, rough: 0.2, bark: 0.2, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Toyota Corolla Grande', topSpeedKmh: 185, zeroTo100: 9.8, reserve: 1, braking: 13.5, sideSpeed: 8.3, steerResponse: 9.5, grip: 8, bodyRoll: 1.05, stability: 2.1, suspension: 0.95,
+    engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 750, redline: 6400, gears: 1, depth: 0.4, rough: 0.2, bark: 0.2, pops: 0, grunt: 0.3, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   civicX: {
-    name: 'Honda Civic X', topSpeedKmh: 200, zeroTo100: 8.4, reserve: 1, braking: 14.5, sideSpeed: 9, steerResponse: 11, grip: 9, bodyRoll: 0.8, stability: 2.5,
-    engine: { cylinders: 4, idle: 800, redline: 6500, gears: 1, depth: 0.45, rough: 0.3, bark: 0.4, pops: 0.1, turbo: 0.6, volume: 1 },
+    name: 'Honda Civic X', topSpeedKmh: 200, zeroTo100: 8.4, reserve: 1, braking: 14.5, sideSpeed: 9, steerResponse: 11, grip: 9, bodyRoll: 0.8, stability: 2.5, suspension: 0.85,
+    engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 800, redline: 6500, gears: 1, depth: 0.45, rough: 0.3, bark: 0.4, pops: 0.1, grunt: 0.4, bangs: 0, knock: 0, electric: 0, turbo: 0.6, volume: 1 },
   },
   civic11: {
-    name: 'Honda Civic 11th gen', topSpeedKmh: 200, zeroTo100: 8.5, reserve: 1, braking: 15, sideSpeed: 9.3, steerResponse: 11.5, grip: 9.6, bodyRoll: 0.7, stability: 2.7,
-    engine: { cylinders: 4, idle: 780, redline: 6500, gears: 1, depth: 0.5, rough: 0.22, bark: 0.38, pops: 0.1, turbo: 0.7, volume: 1 },
+    name: 'Honda Civic 11th gen', topSpeedKmh: 200, zeroTo100: 8.5, reserve: 1, braking: 15, sideSpeed: 9.3, steerResponse: 11.5, grip: 9.6, bodyRoll: 0.7, stability: 2.7, suspension: 0.85,
+    engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 780, redline: 6500, gears: 1, depth: 0.5, rough: 0.22, bark: 0.38, pops: 0.1, grunt: 0.4, bangs: 0, knock: 0, electric: 0, turbo: 0.7, volume: 1 },
   },
   markX: {
-    name: 'Toyota Mark X 2005', topSpeedKmh: 180, zeroTo100: 7.2, reserve: 1.28, braking: 14, sideSpeed: 8.8, steerResponse: 9.5, grip: 7.6, bodyRoll: 0.95, stability: 2.5,
-    engine: { cylinders: 6, idle: 700, redline: 6600, gears: 6, depth: 0.7, rough: 0.15, bark: 0.5, pops: 0.1, turbo: 0, volume: 1 },
+    name: 'Toyota Mark X 2005', topSpeedKmh: 180, zeroTo100: 7.2, reserve: 1.28, braking: 14, sideSpeed: 8.8, steerResponse: 9.5, grip: 7.6, bodyRoll: 0.95, stability: 2.5, suspension: 0.9,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 6, idle: 700, redline: 6600, gears: 6, depth: 0.7, rough: 0.15, bark: 0.5, pops: 0.1, grunt: 0.55, bangs: 0.1, knock: 0, electric: 0, turbo: 0, volume: 1 },
   },
   sonata: {
-    name: 'Hyundai Sonata', topSpeedKmh: 210, zeroTo100: 9.2, reserve: 1, braking: 14.2, sideSpeed: 8.5, steerResponse: 9.5, grip: 8.6, bodyRoll: 0.9, stability: 2.5,
-    engine: { cylinders: 4, idle: 720, redline: 6300, gears: 8, depth: 0.6, rough: 0.18, bark: 0.22, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Hyundai Sonata', topSpeedKmh: 210, zeroTo100: 9.2, reserve: 1, braking: 14.2, sideSpeed: 8.5, steerResponse: 9.5, grip: 8.6, bodyRoll: 0.9, stability: 2.5, suspension: 0.95,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 720, redline: 6300, gears: 8, depth: 0.6, rough: 0.18, bark: 0.22, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   sonataNLine: {
-    name: 'Hyundai Sonata N Line', topSpeedKmh: 250, zeroTo100: 6.2, reserve: 1, braking: 16.5, sideSpeed: 9.3, steerResponse: 11, grip: 9.8, bodyRoll: 0.6, stability: 2.9,
-    engine: { cylinders: 4, idle: 780, redline: 6500, gears: 8, depth: 0.8, rough: 0.45, bark: 0.65, pops: 0.6, turbo: 1, volume: 1.1 },
+    name: 'Hyundai Sonata N Line', topSpeedKmh: 250, zeroTo100: 6.2, reserve: 1, braking: 16.5, sideSpeed: 9.3, steerResponse: 11, grip: 9.8, bodyRoll: 0.6, stability: 2.9, suspension: 0.8,
+    engine: { gearbox: 'dct' as Gearbox, cylinders: 4, idle: 780, redline: 6500, gears: 8, depth: 0.8, rough: 0.45, bark: 0.65, pops: 0.6, grunt: 0.65, bangs: 0.55, knock: 0, electric: 0, turbo: 1, volume: 1.1 },
   },
   tucson: {
-    name: 'Hyundai Tucson', topSpeedKmh: 181, zeroTo100: 11.1, reserve: 1, braking: 13, sideSpeed: 7.9, steerResponse: 8.5, grip: 7.4, bodyRoll: 1.3, stability: 1.85,
-    engine: { cylinders: 4, idle: 720, redline: 6300, gears: 6, depth: 0.55, rough: 0.28, bark: 0.2, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Hyundai Tucson', topSpeedKmh: 181, zeroTo100: 11.1, reserve: 1, braking: 13, sideSpeed: 7.9, steerResponse: 8.5, grip: 7.4, bodyRoll: 1.3, stability: 1.85, suspension: 1.15,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 720, redline: 6300, gears: 6, depth: 0.55, rough: 0.28, bark: 0.2, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   sportageOld: {
-    name: 'Kia Sportage (older)', topSpeedKmh: 182, zeroTo100: 10.6, reserve: 1, braking: 12.6, sideSpeed: 7.8, steerResponse: 8.2, grip: 7.1, bodyRoll: 1.4, stability: 1.75,
-    engine: { cylinders: 4, idle: 740, redline: 6200, gears: 6, depth: 0.5, rough: 0.4, bark: 0.22, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Kia Sportage (older)', topSpeedKmh: 182, zeroTo100: 10.6, reserve: 1, braking: 12.6, sideSpeed: 7.8, steerResponse: 8.2, grip: 7.1, bodyRoll: 1.4, stability: 1.75, suspension: 1.1,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 740, redline: 6200, gears: 6, depth: 0.5, rough: 0.4, bark: 0.22, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   sportage: {
-    name: 'Kia Sportage L 2.0', topSpeedKmh: 180, zeroTo100: 11.7, reserve: 1.04, braking: 13.8, sideSpeed: 8.1, steerResponse: 9, grip: 7.9, bodyRoll: 1.2, stability: 1.95,
-    engine: { cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.42, rough: 0.34, bark: 0.2, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Kia Sportage L 2.0', topSpeedKmh: 180, zeroTo100: 11.7, reserve: 1.04, braking: 13.8, sideSpeed: 8.1, steerResponse: 9, grip: 7.9, bodyRoll: 1.2, stability: 1.95, suspension: 1.15,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.42, rough: 0.34, bark: 0.2, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   sportageHev: {
-    name: 'Kia Sportage L HEV', topSpeedKmh: 193, zeroTo100: 8, reserve: 1.04, braking: 14.4, sideSpeed: 8.3, steerResponse: 9.4, grip: 8.2, bodyRoll: 1.12, stability: 2.05,
-    engine: { cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.35, rough: 0.12, bark: 0.18, pops: 0, turbo: 0.6, volume: 0.85 },
+    name: 'Kia Sportage L HEV', topSpeedKmh: 193, zeroTo100: 8, reserve: 1.04, braking: 14.4, sideSpeed: 8.3, steerResponse: 9.4, grip: 8.2, bodyRoll: 1.12, stability: 2.05, suspension: 1.15,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.35, rough: 0.12, bark: 0.18, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0.6, turbo: 0.6, volume: 0.85 },
   },
   havalH6: {
-    name: 'Haval H6 HEV', topSpeedKmh: 180, zeroTo100: 7.5, reserve: 1.12, braking: 13.8, sideSpeed: 8, steerResponse: 8.8, grip: 7.8, bodyRoll: 1.25, stability: 1.9,
-    engine: { cylinders: 4, idle: 720, redline: 6000, gears: 1, depth: 0.65, rough: 0.25, bark: 0.2, pops: 0, turbo: 0.8, volume: 0.95 },
+    name: 'Haval H6 HEV', topSpeedKmh: 180, zeroTo100: 7.5, reserve: 1.12, braking: 13.8, sideSpeed: 8, steerResponse: 8.8, grip: 7.8, bodyRoll: 1.25, stability: 1.9, suspension: 1.15,
+    engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 720, redline: 6000, gears: 1, depth: 0.65, rough: 0.25, bark: 0.2, pops: 0, grunt: 0.4, bangs: 0, knock: 0, electric: 0.7, turbo: 0.8, volume: 0.95 },
   },
   city: {
-    name: 'Honda City', topSpeedKmh: 190, zeroTo100: 10.8, reserve: 1, braking: 13, sideSpeed: 8.6, steerResponse: 10.6, grip: 7.8, bodyRoll: 1.1, stability: 1.6,
-    engine: { cylinders: 4, idle: 800, redline: 6600, gears: 1, depth: 0.3, rough: 0.3, bark: 0.2, pops: 0, turbo: 0, volume: 0.9 },
+    name: 'Honda City', topSpeedKmh: 190, zeroTo100: 10.8, reserve: 1, braking: 13, sideSpeed: 8.6, steerResponse: 10.6, grip: 7.8, bodyRoll: 1.1, stability: 1.6, suspension: 0.85,
+    engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 800, redline: 6600, gears: 1, depth: 0.3, rough: 0.3, bark: 0.2, pops: 0, grunt: 0.25, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   c63: {
-    name: 'Mercedes C63 AMG', topSpeedKmh: 250, zeroTo100: 4.5, reserve: 1.05, braking: 17, sideSpeed: 9.2, steerResponse: 11, grip: 9.6, bodyRoll: 0.6, stability: 2.9,
-    engine: { cylinders: 8, idle: 700, redline: 7200, gears: 7, depth: 1, rough: 0.55, bark: 1, pops: 1, turbo: 0, volume: 1.25 },
+    name: 'Mercedes C63 AMG', topSpeedKmh: 250, zeroTo100: 4.5, reserve: 1.05, braking: 17, sideSpeed: 9.2, steerResponse: 11, grip: 9.6, bodyRoll: 0.6, stability: 2.9, suspension: 0.75,
+    engine: { gearbox: 'sport' as Gearbox, cylinders: 8, idle: 700, redline: 7200, gears: 7, depth: 1, rough: 0.55, bark: 1, pops: 1, grunt: 0.75, bangs: 1, knock: 0, electric: 0, turbo: 0, volume: 1.25 },
   },
   audiA6: {
-    name: 'Audi A6', topSpeedKmh: 250, zeroTo100: 5.5, reserve: 1.1, braking: 16, sideSpeed: 9, steerResponse: 10.5, grip: 9.4, bodyRoll: 0.7, stability: 2.8,
-    engine: { cylinders: 6, idle: 680, redline: 6500, gears: 7, depth: 0.75, rough: 0.12, bark: 0.45, pops: 0.2, turbo: 0, volume: 0.95 },
+    name: 'Audi A6', topSpeedKmh: 250, zeroTo100: 5.5, reserve: 1.1, braking: 16, sideSpeed: 9, steerResponse: 10.5, grip: 9.4, bodyRoll: 0.7, stability: 2.8, suspension: 0.95,
+    engine: { gearbox: 'dct' as Gearbox, cylinders: 6, idle: 680, redline: 6500, gears: 7, depth: 0.75, rough: 0.12, bark: 0.45, pops: 0.2, grunt: 0.55, bangs: 0.15, knock: 0, electric: 0, turbo: 0, volume: 0.95 },
   },
   havalGT: {
-    name: 'Haval H6 GT', topSpeedKmh: 190, zeroTo100: 4.8, reserve: 1.2, braking: 14.4, sideSpeed: 8.4, steerResponse: 9.4, grip: 8.4, bodyRoll: 1.05, stability: 2.1,
-    engine: { cylinders: 4, idle: 740, redline: 6200, gears: 4, depth: 0.7, rough: 0.32, bark: 0.35, pops: 0.1, turbo: 0.9, volume: 1 },
+    name: 'Haval H6 GT', topSpeedKmh: 190, zeroTo100: 4.8, reserve: 1.2, braking: 14.4, sideSpeed: 8.4, steerResponse: 9.4, grip: 8.4, bodyRoll: 1.05, stability: 2.1, suspension: 1.05,
+    engine: { gearbox: 'dct' as Gearbox, cylinders: 4, idle: 740, redline: 6200, gears: 4, depth: 0.7, rough: 0.32, bark: 0.35, pops: 0.1, grunt: 0.5, bangs: 0.1, knock: 0, electric: 0.8, turbo: 0.9, volume: 1 },
   },
   fortuner: {
-    name: 'Toyota Fortuner', topSpeedKmh: 180, zeroTo100: 11.3, reserve: 1, braking: 12.6, sideSpeed: 7.5, steerResponse: 7.8, grip: 7, bodyRoll: 1.5, stability: 1.6,
-    engine: { cylinders: 4, idle: 700, redline: 4600, gears: 6, depth: 0.85, rough: 0.65, bark: 0.3, pops: 0, turbo: 0.7, volume: 1 },
+    name: 'Toyota Fortuner', topSpeedKmh: 180, zeroTo100: 11.3, reserve: 1, braking: 12.6, sideSpeed: 7.5, steerResponse: 7.8, grip: 7, bodyRoll: 1.5, stability: 1.6, suspension: 1.45,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 700, redline: 4600, gears: 6, depth: 0.85, rough: 0.65, bark: 0.3, pops: 0, grunt: 0.75, bangs: 0, knock: 1, electric: 0, turbo: 0.7, volume: 1 },
   },
   prado: {
-    name: 'Toyota Prado 2025', topSpeedKmh: 170, zeroTo100: 10.3, reserve: 1.1, braking: 12.8, sideSpeed: 7.5, steerResponse: 7.8, grip: 7.1, bodyRoll: 1.45, stability: 1.65,
-    engine: { cylinders: 4, idle: 680, redline: 5600, gears: 8, depth: 0.8, rough: 0.4, bark: 0.3, pops: 0, turbo: 0.8, volume: 0.95 },
+    name: 'Toyota Prado 2025', topSpeedKmh: 170, zeroTo100: 10.3, reserve: 1.1, braking: 12.8, sideSpeed: 7.5, steerResponse: 7.8, grip: 7.1, bodyRoll: 1.45, stability: 1.65, suspension: 1.5,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 680, redline: 5600, gears: 8, depth: 0.8, rough: 0.4, bark: 0.3, pops: 0, grunt: 0.55, bangs: 0, knock: 0, electric: 0, turbo: 0.8, volume: 0.95 },
   },
   landCruiser200: {
-    name: 'Land Cruiser V8', topSpeedKmh: 205, zeroTo100: 8.6, reserve: 1.02, braking: 12.6, sideSpeed: 7.4, steerResponse: 7.5, grip: 7, bodyRoll: 1.5, stability: 1.7,
-    engine: { cylinders: 8, idle: 620, redline: 5800, gears: 6, depth: 1, rough: 0.35, bark: 0.6, pops: 0.1, turbo: 0, volume: 1.1 },
+    name: 'Land Cruiser V8', topSpeedKmh: 205, zeroTo100: 8.6, reserve: 1.02, braking: 12.6, sideSpeed: 7.4, steerResponse: 7.5, grip: 7, bodyRoll: 1.5, stability: 1.7, suspension: 1.6,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 8, idle: 620, redline: 5800, gears: 6, depth: 1, rough: 0.35, bark: 0.6, pops: 0.1, grunt: 0.9, bangs: 0.1, knock: 0, electric: 0, turbo: 0, volume: 1.1 },
   },
   landCruiser300: {
-    name: 'Land Cruiser 300', topSpeedKmh: 210, zeroTo100: 6.7, reserve: 1.12, braking: 13.6, sideSpeed: 7.7, steerResponse: 8, grip: 7.4, bodyRoll: 1.35, stability: 1.8,
-    engine: { cylinders: 6, idle: 640, redline: 5900, gears: 10, depth: 0.95, rough: 0.25, bark: 0.45, pops: 0.05, turbo: 0.9, volume: 1.05 },
+    name: 'Land Cruiser 300', topSpeedKmh: 210, zeroTo100: 6.7, reserve: 1.12, braking: 13.6, sideSpeed: 7.7, steerResponse: 8, grip: 7.4, bodyRoll: 1.35, stability: 1.8, suspension: 1.6,
+    engine: { gearbox: 'auto' as Gearbox, cylinders: 6, idle: 640, redline: 5900, gears: 10, depth: 0.95, rough: 0.25, bark: 0.45, pops: 0.05, grunt: 0.75, bangs: 0.1, knock: 0, electric: 0, turbo: 0.9, volume: 1.05 },
   },
 };
 
@@ -240,6 +266,7 @@ export const vehicleTuning = {
 /**
  * EACH ROAD
  *  mix        : how common each vehicle is, relative to the others; leave one out for none
+ *  potholesPerKm : how broken the road is, over all its lanes; 0 = smooth
  *  bendRadius : tightest curve in metres; smaller = tighter
  *  hillRadius : same idea for ups and downs; smaller = hillier
  */
@@ -249,6 +276,7 @@ export const roadTuning = {
       hatchback: 2.5, sedan: 3, swift: 1.5, civic: 1.6, city: 1.8, suv: 1, sportage: 1.2, havalGT: 0.7, fortuner: 1, prado: 0.4, landCruiser200: 0.4, landCruiser300: 0.4,
       c63: 0.25, audiA6: 0.35, wagon: 2, pickup: 1.5, bus: 1.5, truck: 2.5,
     },
+    potholesPerKm: 0,
     bendRadius: 1500,
     hillRadius: 9000,
   },
@@ -257,6 +285,7 @@ export const roadTuning = {
       hatchback: 3.5, sedan: 1.5, swift: 1.5, civic: 0.6, city: 1.2, suv: 0.4, sportage: 0.5, havalGT: 0.25, fortuner: 0.5, prado: 0.2, landCruiser200: 0.25, landCruiser300: 0.15,
       c63: 0.05, audiA6: 0.1, carryVan: 3, wagon: 2, pickup: 1.2, rickshaw: 3, bike: 4, bus: 1, truck: 2,
     },
+    potholesPerKm: 17,
     bendRadius: 1300,
     hillRadius: 14000,
   },

@@ -14,8 +14,9 @@ export class Engine {
   step(dt: number, v: number, gas: boolean, t: CarTune): void {
     const e = t.engine;
     const kmh = v / KMH;
+    let settle = 9; // how quickly the revs reach their new place
     let target: number;
-    if (e.gears <= 1) {
+    if (e.gearbox === 'cvt' || e.gears <= 1) {
       // CVT: revs jump up under power and stay there while speed catches up
       const share = Math.min(1, kmh / t.topSpeedKmh);
       target = gas ? e.redline * (0.55 + 0.35 * share) : e.idle + (e.redline * 0.5 - e.idle) * share;
@@ -25,8 +26,9 @@ export class Engine {
       const upAt = gas ? 0.96 : 0.6;
       while (this.gear < n - 1 && kmh > top(this.gear) * upAt) this.gear++;
       while (this.gear > 0 && kmh < top(this.gear - 1) * (gas ? 0.8 : 0.45)) this.gear--;
+      settle = { manual: 6, auto: 9, sport: 17, dct: 26, cvt: 9 }[e.gearbox];
       target = Math.max(e.idle, (kmh / top(this.gear)) * e.redline);
     }
-    this.rpm += (target - this.rpm) * (1 - Math.exp(-9 * dt));
+    this.rpm += (target - this.rpm) * (1 - Math.exp(-settle * dt));
   }
 }

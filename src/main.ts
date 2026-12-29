@@ -4,12 +4,13 @@ import { VehicleView } from './render/vehicles';
 import { playerPaint } from './render/bend';
 import { type CarModel, loadRealCar, makeReflections } from './render/realCars';
 import { loadVehicles, type Models } from './render/vehicleModels';
+import { PotholeView } from './render/potholes';
 import { Plate } from './render/plate';
 import { World } from './render/world';
 import { Game, STEP } from './sim/game';
 import { MAPS, type RoadMap } from './sim/maps';
 import { CARS, type CarType } from './sim/cars';
-import { looks, type TrafficLevelId, trafficLevels } from './config';
+import { looks, type TrafficLevelId, trafficLevels, tune } from './config';
 import { Garage } from './ui/garage';
 import { Input } from './ui/input';
 import { PlatePicker } from './ui/platePicker';
@@ -34,6 +35,7 @@ const panel = createTuningPanel(stats);
 let game: Game;
 let world: World;
 let vehicles: VehicleView;
+let holes: PotholeView;
 let models: Models;
 let car: CarType = CARS.find((c) => c.id === localStorage.getItem('car')) ?? CARS[0];
 let carModel: CarModel | undefined;
@@ -46,9 +48,11 @@ let lag = 0;
 
 function load(map: RoadMap): void {
   vehicles?.dispose();
+  holes?.dispose();
   world?.dispose();
   world = new World(map, renderer.capabilities.getMaxAnisotropy());
   vehicles = new VehicleView(world.scene, models);
+  holes = new PotholeView(world.scene, renderer.capabilities.getMaxAnisotropy());
   if (carModel) vehicles.setCar(carModel, plate.group);
   newGame(map);
 }
@@ -58,6 +62,15 @@ function newGame(map: RoadMap): void {
     nearMiss: (points, combo, oncoming) => {
       popup(`${oncoming ? 'Oncoming! ' : ''}+${points}${combo > 1 ? `  x${combo}` : ''}`);
       sound.whoosh();
+    },
+    pothole: (force, side) => {
+      sound.pothole(force);
+      if (force < 0.05) return;
+      rig.hit(force * 0.7 * tune.potholes.shake);
+      const p = game.player;
+      const hole = game.potholes.pool.find((h) => h.active && Math.abs(h.s - p.s) < 3.5 && Math.abs(h.x - p.x - side * p.width * 0.42) < h.rx + 0.2);
+      holes.spray(p.x + side * p.width * 0.42, hole ? p.s - hole.s : 0, force, hole?.wet ?? false, p.v);
+      if (force > 0.35) navigator.vibrate?.(40);
     },
     bump: () => { rig.hit(0.5); sound.thud(); },
     crash: (rolled) => { rig.hit(rolled ? 1.2 : 2.2); sound.crash(); navigator.vibrate?.(180); overTimer = rolled ? 2.8 : 1.6; },
@@ -123,7 +136,7 @@ new PlatePicker($('garage'), $<HTMLDialogElement>('plate'), plate.canvas, (choic
 ui.maps.append(createTrafficPicker((id) => {
   if (!game) return;
   if (state === 'paused') {
-    game.traffic.level = trafficLevels[id]; // takes effect from here on
+    game.traffic.level = game.potholes.level = trafficLevels[id]; // takes effect from here on
     if (trafficLevels[id].density < trafficLevels[runLevel].density) runLevel = id;
   }
   else if (state === 'menu') newGame(game.map);
@@ -232,6 +245,7 @@ function frame(now: number): void {
   const visualDt = running ? dt : 0;
   world.update(s);
   vehicles.update(game, k, visualDt, s, x);
+  holes.update(game.potholes, s, visualDt);
   if (state === 'menu') rig.showroom(dt, x, car.length);
   else rig.update(game, visualDt, x);
   sound.update(game, running, input.controls.gas, input.controls.horn);

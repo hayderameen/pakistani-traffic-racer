@@ -85,7 +85,8 @@ braking, handling, body roll, stability and engine sound.
 | More or less leaning | that car's `bodyRoll` |
 | All cars safer or more dangerous | `rollover.startsAtKmh`, `rollover.fullAtKmh`, `rollover.tipTime` |
 | Leaning but no rolling over at all | `rollover.enabled` = 0 |
-| Different engine note | that car's `engine` block: `bark` = louder and more open exhaust, `pops` = crackle on lift-off, `depth`, `rough` |
+| Different engine note | that car's `engine` block: `grunt` = low chesty growl, `bark` = louder and more open exhaust, `pops` = crackle and `bangs` = big bangs on lift-off and gear changes, `gearbox` = how changes feel, `knock` = diesel clatter, `electric` = hybrid motor |
+| A car copes better or worse with potholes | that car's `suspension` |
 | Engines louder or quieter overall | `sound.engine` |
 
 ### Real figures used
@@ -119,6 +120,22 @@ braking, handling, body roll, stability and engine sound.
 Pick Calm, Normal, Busy or Chaos on the menu, or while paused. Each has its own best score.
 What each one means is under `trafficLevels` in `src/config.ts`: how full the road is, how often drivers change lanes,
 how long they indicate, how much warning they give you, how closely they follow and how much their speeds differ.
+
+## Potholes
+
+GT Road has them, from small ones to craters, some full of water. How each wheel meets a hole is worked out like this (`src/sim/potholes.ts`):
+
+- The springs need time to push a wheel down. Go fast over a small hole and it hardly drops: you glide over. Go slowly and you feel it.
+- A crater is long enough for the wheel to fall in at any speed, so there it is worse the faster you go.
+- A hit on one side slows you, drags you that way, rocks the body and makes the steering vague for a moment. In an Alto, mid-swerve, that can be enough to roll.
+- You can also straddle a hole so that it passes between your wheels.
+- About two thirds of drivers look out: they swerve inside their lane, or slow down if they cannot miss it. The rest drive straight in and bounce.
+
+| What you want | What to change in `src/config.ts` |
+|---|---|
+| More or fewer on a road (or add them to the motorway) | `potholesPerKm` under that road |
+| More or fewer in Calm, Normal, Busy, Chaos | `potholes` in `trafficLevels` |
+| Size, water, how easily you glide, how hard they hit, how many drivers dodge | `tune.potholes` |
 
 ## Number plates
 

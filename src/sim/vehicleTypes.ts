@@ -8,12 +8,14 @@ export interface VehicleType {
   length: number;
   width: number;
   height: number;
+  /** how well it copes with potholes: lorries shrug, rickshaws suffer */
+  toughness: number;
   /** Speeds and behaviour, from config.ts */
   tune: (typeof vehicleTuning)[VehicleId];
 }
 
 const t = (id: VehicleId, length: number, width: number, height: number): VehicleType =>
-  ({ id, length, width, height, tune: vehicleTuning[id] });
+  ({ id, length, width, height, toughness: length > 7 ? 1.6 : width < 1.4 ? 0.6 : height > 1.75 ? 1.35 : 0.95, tune: vehicleTuning[id] });
 
 export const VEHICLE_TYPES: readonly VehicleType[] = [
   t('hatchback', 3.4, 1.48, 1.42),

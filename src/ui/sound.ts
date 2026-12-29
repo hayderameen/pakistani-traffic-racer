@@ -23,7 +23,14 @@ export class Sound {
   start(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
     const ctx = (this.ctx = new AudioContext());
-    this.out = this.gain(0, ctx.destination);
+    const guard = ctx.createDynamicsCompressor(); // only acts on the loudest bangs, so nothing distorts
+    guard.threshold.value = -5;
+    guard.knee.value = 4;
+    guard.ratio.value = 16;
+    guard.attack.value = 0.002;
+    guard.release.value = 0.09;
+    guard.connect(ctx.destination);
+    this.out = this.gain(0, guard);
     this.whistleGain = this.gain(0, this.out);
     this.whistle = this.osc('sine', 3000, this.whistleGain);
 
@@ -74,7 +81,7 @@ export class Sound {
     const { rpm, gear } = game.player.engine;
     const load = gas ? 1 : 0;
     const share = rpm / e.redline;
-    this.engine?.update(rpm, gear, gas, live ? s.engine : 0);
+    this.engine?.update(rpm, gear, gas, live ? s.engine : 0, now, kmh);
     // Turbo: a whistle that builds under power and sighs when you lift off
     this.boost += (load * Math.min(1, share * 1.5) - this.boost) * 0.05;
     this.whistle.frequency.setTargetAtTime(2200 + this.boost * 5200, now, 0.08);
@@ -89,6 +96,14 @@ export class Sound {
   }
 
   whoosh(): void { this.burst(900, 0.35, 0.7); }
+  /** A wheel dropping into a hole: a tap if you glide over, a bang and rattle if you don't. */
+  pothole(force: number): void {
+    const v = tune.sound.potholes;
+    if (force < 0.05) { this.burst(320, 0.05, 0.18 * v); return; }
+    this.burst(75, 0.2, (0.8 + force * 2.4) * v);
+    this.burst(230, 0.11, (0.4 + force * 1.3) * v);
+    if (force > 0.4) this.burst(1700, 0.16, force * 0.3 * v); // trim rattling
+  }
   thud(): void { this.burst(260, 0.25, 1.2); }
   crash(): void { this.burst(420, 1.1, 2.2); this.burst(2600, 0.5, 0.7); }
 
