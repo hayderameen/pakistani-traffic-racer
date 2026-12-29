@@ -1,0 +1,161 @@
+import {
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute, IcosahedronGeometry,
+  Quaternion, ShapeUtils, TorusGeometry, Vector2, Vector3,
+} from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+/** Small helpers for building vehicles out of coloured blocks. Front is -z, ground is y = 0. */
+const c = new Color();
+
+function paint(g: BufferGeometry, color: number): BufferGeometry {
+  const out = g.index ? g.toNonIndexed() : g;
+  out.deleteAttribute('uv');
+  out.computeVertexNormals();
+  c.set(color);
+  const n = out.attributes.position.count;
+  const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  out.setAttribute('color', new Float32BufferAttribute(a, 3));
+  return out;
+}
+
+/** A box whose top can be narrower (topW), shorter (topL) and slid along z (slide). */
+export function box(
+  w: number, h: number, l: number, x: number, y: number, z: number, color: number, topW = 1, topL = 1, slide = 0,
+): BufferGeometry {
+  const g = new BoxGeometry(w, h, l);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    if (p.getY(i) > 0) {
+      p.setX(i, p.getX(i) * topW);
+      p.setZ(i, p.getZ(i) * topL + slide);
+    }
+  }
+  g.translate(x, y + h / 2, z);
+  return paint(g, color);
+}
+export function wheel(r: number, w: number, x: number, z: number): BufferGeometry[] {
+  const tyre = new CylinderGeometry(r, r, w, 12).rotateZ(Math.PI / 2).translate(x, r, z);
+  const hub = new CylinderGeometry(r * 0.55, r * 0.55, w + 0.03, 8).rotateZ(Math.PI / 2).translate(x, r, z);
+  return [paint(tyre, 0x1a1a1c), paint(hub, 0x9a9da0)];
+}
+export function wheels(r: number, w: number, track: number, ...zs: number[]): BufferGeometry[] {
+  return zs.flatMap((z) => [...wheel(r, w, -track / 2, z), ...wheel(r, w, track / 2, z)]);
+}
+export function cylinder(rTop: number, rBottom: number, h: number, x: number, y: number, z: number, color: number, sides = 6): BufferGeometry {
+  return paint(new CylinderGeometry(rTop, rBottom, h, sides).translate(x, y + h / 2, z), color);
+}
+export function cone(r: number, h: number, x: number, y: number, z: number, color: number): BufferGeometry {
+  return paint(new ConeGeometry(r, h, 6).translate(x, y + h / 2, z), color);
+}
+export function blob(r: number, x: number, y: number, z: number, color: number, sy = 1): BufferGeometry {
+  return paint(new IcosahedronGeometry(r, 1).scale(1, sy, 1).translate(x, y, z), color);
+}
+export function join(parts: BufferGeometry[]): BufferGeometry {
+  const g = mergeGeometries(parts);
+  for (const p of parts) p.dispose();
+  return g;
+}
+
+type V3 = [number, number, number];
+
+/** Collects triangles, turning each one to face the direction asked for. */
+class Tris {
+  private p: number[] = [];
+  tri(a: V3, b: V3, c: V3, n: V3): void {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const facing = (u[1] * v[2] - u[2] * v[1]) * n[0] + (u[2] * v[0] - u[0] * v[2]) * n[1] + (u[0] * v[1] - u[1] * v[0]) * n[2];
+    this.p.push(...a, ...(facing >= 0 ? b : c), ...(facing >= 0 ? c : b));
+  }
+  quad(a: V3, b: V3, c: V3, d: V3, n: V3): void {
+    this.tri(a, b, c, n);
+    this.tri(a, c, d, n);
+  }
+  done(color: number): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new Float32BufferAttribute(this.p, 3));
+    return paint(g, color);
+  }
+}
+
+export type Outline = [z: number, y: number][];
+
+/** Half-circle cut-out for a wheel, to use inside a side outline that runs front to back. */
+export function arch(z: number, r: number, y: number): Outline {
+  return Array.from({ length: 9 }, (_, i) => {
+    const a = Math.PI * (i / 8);
+    return [z - Math.cos(a) * r, y + Math.sin(a) * r];
+  });
+}
+
+/** Draws a vehicle's side outline and gives it width. `half` is the half-width at each height. */
+export function profile(outline: Outline, half: (y: number) => number, color: number): BufferGeometry {
+  const pts = outline.map(([z, y]) => new Vector2(z, y));
+  if (ShapeUtils.area(pts) < 0) pts.reverse();
+  const t = new Tris();
+  for (const f of ShapeUtils.triangulateShape(pts, [])) {
+    for (const s of [-1, 1]) {
+      const [a, b, c] = f.map((i): V3 => [s * half(pts[i].y), pts[i].y, pts[i].x]);
+      t.tri(a, b, c, [s, 0, 0]);
+    }
+  }
+  pts.forEach((a, i) => {
+    const b = pts[(i + 1) % pts.length];
+    const wa = half(a.y);
+    const wb = half(b.y);
+    t.quad([-wa, a.y, a.x], [wa, a.y, a.x], [wb, b.y, b.x], [-wb, b.y, b.x], [0, a.x - b.x, b.y - a.y]);
+  });
+  return t.done(color);
+}
+
+/** A flat pane between two heights, such as a windscreen. dir: -1 faces forwards, 1 faces back. */
+export function pane(
+  z0: number, y0: number, z1: number, y1: number, half: (y: number) => number, inset: number, dir: 1 | -1, color: number,
+): BufferGeometry {
+  const o = dir * 0.012;
+  const w0 = half(y0) - inset;
+  const w1 = half(y1) - inset;
+  const t = new Tris();
+  t.quad([-w0, y0, z0 + o], [w0, y0, z0 + o], [w1, y1, z1 + o], [-w1, y1, z1 + o], [0, 0.2, dir]);
+  return t.done(color);
+}
+
+/** A round bar from a to b, for limbs, pipes and frames. */
+export function bar(a: V3, b: V3, ra: number, rb: number, color: number, sides = 6): BufferGeometry {
+  const from = new Vector3(...a);
+  const to = new Vector3(...b);
+  const d = to.clone().sub(from);
+  const g = new CylinderGeometry(rb, ra, d.length(), sides);
+  g.applyQuaternion(new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), d.clone().normalize()));
+  g.translate((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+  return paint(g, color);
+}
+
+export function ring(r: number, tube: number, x: number, y: number, z: number, color: number): BufferGeometry {
+  return paint(new TorusGeometry(r, tube, 5, 14).rotateY(Math.PI / 2).translate(x, y, z), color);
+}
+
+/** Marker colours: compact() turns these into tags that the vehicle material understands. */
+export const PAINT = 0xffffff; // takes each vehicle's own colour
+export const TAIL_LAMP = 0xff0000; // glows when braking
+export const HEAD_LAMP = 0x00ffff;
+
+/** Stores normals and colours as bytes instead of floats: 20 bytes per corner rather than 36. */
+export function compact(g: BufferGeometry): BufferGeometry {
+  const n = g.attributes.position.count;
+  const normal = new Int8Array(n * 4);
+  const color = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    for (let k = 0; k < 3; k++) {
+      normal[i * 4 + k] = Math.round(g.attributes.normal.getComponent(i, k) * 127);
+      color[i * 4 + k] = Math.round(g.attributes.color.getComponent(i, k) * 255);
+    }
+    const [r, gr, b] = color.subarray(i * 4, i * 4 + 3);
+    const code = r * 65536 + gr * 256 + b;
+    color[i * 4 + 3] = code === PAINT ? 255 : code === TAIL_LAMP ? 170 : code === HEAD_LAMP ? 85 : 0;
+  }
+  g.setAttribute('normal', new BufferAttribute(normal, 4, true));
+  g.setAttribute('color', new BufferAttribute(color, 4, true));
+  return g;
+}

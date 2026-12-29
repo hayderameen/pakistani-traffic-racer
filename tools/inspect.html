@@ -1,0 +1,39 @@
+<!doctype html><meta charset="utf-8"><title>Model inspector</title>
+<style>body{margin:0;background:#8a949c;font:12px monospace}#key{position:fixed;left:4px;top:4px;background:#000b;color:#fff;padding:6px;max-height:96vh;overflow:auto}canvas{display:block}</style>
+<div id="key"></div>
+<!-- Development only. /tools/inspect.html?f=/models/file.glb shows a model from four sides; &m=1 colours each material differently -->
+<script type="module">
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const q = new URLSearchParams(location.search);
+const r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setSize(innerWidth, innerHeight); document.body.append(r.domElement);
+const s = new T.Scene(); s.background = new T.Color(0x8a949c);
+s.environment = new T.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture;
+const { scene } = await new GLTFLoader().loadAsync(q.get('f')); s.add(scene);
+const names = new Map(); let key = '';
+scene.traverse((o) => {
+  if (!o.isMesh) return;
+  const n = o.material.name;
+  if (!names.has(n)) names.set(n, { i: names.size, t: 0, c: o.material.color?.getHexString() });
+  names.get(n).t += (o.geometry.index?.count ?? o.geometry.attributes.position.count) / 3;
+  if (q.has('only')) o.visible = q.get('only').split(',').includes(n);
+  if (q.has('hide')) o.visible = !q.get('hide').split(',').includes(n);
+  if (q.has('m')) o.material = new T.MeshStandardMaterial({ color: new T.Color().setHSL((names.get(n).i * 0.381) % 1, 0.9, 0.35 + (names.get(n).i % 3) * 0.13), side: 2 });
+});
+for (const [n, v] of names) key += `<div><b style="background:hsl(${(v.i * 137.2) % 360} 90% ${35 + (v.i % 3) * 13}%)">&emsp;</b> ${n} ${v.t} ${v.c}</div>`;
+const b = new T.Box3().setFromObject(scene), c = b.getCenter(new T.Vector3()), d = b.getSize(new T.Vector3());
+document.getElementById('key').innerHTML = `size ${d.toArray().map((v) => v.toFixed(3))}<br>min ${b.min.toArray().map((v) => v.toFixed(2))}` + key;
+if (q.has('nokey')) document.getElementById('key').hidden = true;
+const R = d.length() * 0.95;
+const views = [[0.8, 0.35, 1], [-0.8, 0.45, -1], [1, 0.05, 0], [0, 0.1, 1]];
+r.setScissorTest(true);
+views.forEach((v, i) => {
+  const w = innerWidth / 2, h = innerHeight / 2, x = (i % 2) * w, y = i < 2 ? h : 0;
+  const cam = new T.PerspectiveCamera(38, w / h, R / 100, R * 10);
+  cam.position.copy(c).add(new T.Vector3(...v).normalize().multiplyScalar(R)); cam.lookAt(c);
+  r.setViewport(x, y, w, h); r.setScissor(x, y, w, h); r.render(s, cam);
+});
+document.title = 'ready';
+</script>

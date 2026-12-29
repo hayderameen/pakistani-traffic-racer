@@ -1,0 +1,12 @@
+node_modules
+dist
+.DS_Store
+.claude
+
+# Original 3D downloads: large, and not needed to run the game
+/models/
+
+# Sketchfab Standard licence: may not be shared as files (see README)
+/public/models/cars/audiA6.glb
+/public/models/cars/audiA6-far.glb
+/public/models/cars/bike-far.glb

@@ -1,0 +1,232 @@
+import {
+  BoxGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
+  MeshLambertMaterial, PlaneGeometry, Quaternion, type Scene, Vector3,
+} from 'three';
+import { tune } from '../config';
+import type { Game } from '../sim/game';
+import { Change, MAX_VEHICLES } from '../sim/traffic';
+import { VEHICLE_TYPES } from '../sim/vehicleTypes';
+import { bendable, playerBrake, vehicleMaterial } from './bend';
+import type { CarModel } from './realCars';
+import type { Models } from './vehicleModels';
+
+const M = new Matrix4();
+const LAMP = new Matrix4();
+const Q = new Quaternion();
+const P = new Vector3();
+const S = new Vector3(1, 1, 1);
+const UP = new Vector3(0, 1, 0);
+const C = new Color();
+const FLASH = new Color(0xffffff);
+const AMBER = new Color(0xffa012);
+
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+
+/**
+ * Draws all traffic. Every vehicle of one kind is drawn in a single call
+ * ("instancing"), which is the main reason this stays fast on phones.
+ */
+export class VehicleView {
+  private bodies: InstancedMesh[];
+  private art: InstancedMesh;
+  private lamps: InstancedMesh;
+  private shadows: InstancedMesh;
+  private counts = new Int32Array(VEHICLE_TYPES.length);
+  readonly car = new Group();
+  private shell = new Group();
+  private wheels: CarModel['wheels'] = [];
+  private tails: CarModel['tails'] = [];
+  private brakes: InstancedBufferAttribute[] = [];
+  private wheelRadius = 0.3;
+  private tilt = 0;
+  private tumble = 0;
+  private rest = 0; // angle it finally lies at
+  private pitch = 0;
+  private spin = 0;
+  private wheelTurn = 0;
+  private shadowTexture = softShadow();
+
+  constructor(scene: Scene, private models: Models) {
+    const paint = vehicleMaterial();
+    const inst = (geo: InstancedMesh['geometry'], mat: Material, n: number) => {
+      const m = new InstancedMesh(geo, mat, n);
+      m.instanceMatrix.setUsage(DynamicDrawUsage);
+      m.frustumCulled = false;
+      m.count = 0;
+      scene.add(m);
+      return m;
+    };
+    this.bodies = VEHICLE_TYPES.map((t) => {
+      const m = inst(models[t.id].body, paint, MAX_VEHICLES);
+      m.setColorAt(0, C.set(0xffffff)); // creates the per-vehicle colour list
+      const brake = (m.geometry.attributes.brake as InstancedBufferAttribute | undefined)
+        ?? new InstancedBufferAttribute(new Uint8Array(MAX_VEHICLES), 1);
+      brake.setUsage(DynamicDrawUsage);
+      m.geometry.setAttribute('brake', brake);
+      this.brakes.push(brake);
+      m.userData.shared = true;
+      return m;
+    });
+    this.art = inst(models.truckArt.shape, bendable(new MeshLambertMaterial({ map: models.truckArt.picture, alphaTest: 0.5, side: DoubleSide })), MAX_VEHICLES);
+    this.art.userData.shared = true;
+    this.lamps = inst(new BoxGeometry(1, 1, 0.06), bendable(new MeshBasicMaterial()), MAX_VEHICLES * 4);
+    this.lamps.setColorAt(0, C);
+    const shadowMat = () => bendable(new MeshBasicMaterial({
+      map: this.shadowTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    this.shadows = inst(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadowMat(), MAX_VEHICLES + 1);
+
+    this.car.add(this.shell);
+    scene.add(this.car);
+  }
+
+  /** Swaps the car you drive. The old one's memory is freed by the caller. */
+  setCar(model: CarModel, plate: Group): void {
+    this.shell.clear();
+    this.shell.add(...model.body, plate);
+    this.wheels = model.wheels;
+    this.wheelRadius = model.wheelRadius;
+    this.tails = model.tails;
+    this.car.clear();
+    this.car.add(this.shell);
+    for (const { object } of model.wheels) {
+      object.rotation.order = 'YXZ';
+      this.car.add(object);
+    }
+    this.car.traverse((o) => { o.frustumCulled = false; o.userData.shared = true; });
+  }
+
+  /** k is how far we are between two game steps (0..1), for smooth motion on any screen. */
+  update(game: Game, k: number, dt: number, playerS: number, playerX: number): void {
+    this.counts.fill(0);
+    let lamps = 0;
+    let shadows = 0;
+    const blink = game.time % 0.7 < 0.4;
+
+    for (const v of game.traffic.pool) {
+      if (!v.active) continue;
+      const type = VEHICLE_TYPES[v.type];
+      const model = this.models[type.id];
+      const x = lerp(v.prevX, v.x, k);
+      const z = playerS - lerp(v.prevS, v.s, k);
+      const drift = v.change === Change.Moving ? (v.x - v.prevX) * 60 : 0;
+      const yaw = (v.dir === 1 ? 0 : Math.PI) - v.dir * Math.atan2(drift, Math.max(6, v.v)) * 1.2;
+      M.compose(P.set(x, 0, z), Q.setFromAxisAngle(UP, yaw), S.set(1, 1, 1));
+      const i = this.counts[v.type]++;
+      const body = this.bodies[v.type];
+      body.setMatrixAt(i, M);
+      body.setColorAt(i, model.colors[Math.floor(v.color * model.colors.length)]);
+      if (type.id === 'truck') this.art.setMatrixAt(i, M);
+
+      this.brakes[v.type].setX(i, v.braking ? 1 : 0);
+      const { tail, head } = model;
+      const hazard = v.wrecked;
+      const toward = v.change === Change.None ? 0 : Math.sign(this.laneX(game, v.lane) - v.x) * v.dir;
+      for (const side of [-1, 1]) {
+        if (v.flash && blink) this.lamp(lamps++, side * head.x, head.y, head.z, head.w * 1.7, head.h * 1.7, FLASH);
+        if (blink && (hazard || side === toward)) {
+          this.lamp(lamps++, side * tail.x, tail.y + tail.h / 2 + 0.12, tail.z, Math.max(0.2, tail.w), 0.18, AMBER);
+        }
+      }
+      M.compose(P.set(x, 0, z), Q, S.set(type.width * 1.5, 1, type.length * 1.16));
+      this.shadows.setMatrixAt(shadows++, M);
+    }
+
+    this.updateCar(game, dt, playerX);
+    M.compose(P.set(playerX, 0, 0), Q.setFromAxisAngle(UP, this.car.rotation.y), S.set(game.player.width * 1.5, 1, game.player.length * 1.17));
+    this.shadows.setMatrixAt(shadows++, M);
+
+    for (let t = 0; t < this.bodies.length; t++) {
+      this.flush(this.bodies[t], this.counts[t]);
+      this.brakes[t].needsUpdate = true;
+    }
+    this.flush(this.art, this.counts[VEHICLE_TYPES.findIndex((t) => t.id === 'truck')]);
+    this.flush(this.lamps, lamps);
+    this.flush(this.shadows, shadows);
+  }
+
+  private laneX(game: Game, lane: number): number {
+    return game.map.lanes[lane].x;
+  }
+
+  /** Places one lamp relative to the vehicle matrix currently in M. */
+  private lamp(i: number, x: number, y: number, z: number, w: number, h: number, color: Color): void {
+    LAMP.makeScale(w, h, 1).setPosition(x, y, z).premultiply(M);
+    this.lamps.setMatrixAt(i, LAMP);
+    this.lamps.setColorAt(i, color);
+  }
+
+  private flush(m: InstancedMesh, n: number): void {
+    m.count = n;
+    m.visible = n > 0;
+    m.instanceMatrix.clearUpdateRanges();
+    m.instanceMatrix.addUpdateRange(0, n * 16); // upload only what is in use
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) {
+      m.instanceColor.clearUpdateRanges();
+      m.instanceColor.addUpdateRange(0, n * 3);
+      m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private updateCar(game: Game, dt: number, x: number): void {
+    const p = game.player;
+    const roll = tune.rollover;
+    const ease = 1 - Math.exp(-9 * dt);
+    this.pitch += (p.accel * 0.0028 * p.car.tune.bodyRoll - this.pitch) * ease;
+    if (game.crashed && !game.rolled) this.spin += game.crashSpin * p.v * 0.11 * dt;
+
+    // Body leaning on its springs while all four wheels stay down
+    const lean = Math.max(-0.2, Math.min(0.2, p.lean * 0.085));
+    this.shell.rotation.set(this.pitch, 0, lean);
+    this.shell.position.x = -Math.sin(lean) * 0.35; // leans about a point near the axles
+
+    // Two wheels in the air, then over. The car turns about its outer wheels.
+    const lift = (roll.liftDegrees * Math.PI) / 180;
+    if (game.rolled) {
+      this.tumble += Math.max(0, p.v - 2) * 0.22 * dt;
+      const angle = lift + this.tumble;
+      if (p.v < 5 && !this.rest) {
+        // Settle on a side or the roof, never neatly back on the wheels
+        let quarter = Math.ceil(angle / (Math.PI / 2) - 0.35);
+        if (quarter % 4 === 0) quarter++;
+        this.rest = quarter * (Math.PI / 2);
+      }
+      this.tilt += ((this.rest || angle) - this.tilt) * (1 - Math.exp(-10 * dt));
+    } else this.tilt = lift * p.tip * p.tip * (3 - 2 * p.tip);
+    const c = Math.abs(Math.cos(this.tilt));
+    const sn = Math.abs(Math.sin(this.tilt));
+    const centre = p.height / 2;
+    const up = (p.width / 2) * sn + centre * c;
+    const a = this.tilt * p.tipSide;
+    this.car.rotation.order = 'YXZ';
+    this.car.rotation.set(0, -p.yaw * 1.15 + this.spin, a);
+    this.car.position.set(x + Math.sin(a) * centre, up - Math.cos(a) * centre, 0);
+
+    this.wheelTurn = (this.wheelTurn - (p.v * dt) / this.wheelRadius) % (Math.PI * 2);
+    for (const w of this.wheels) w.object.rotation.set(this.wheelTurn, w.front ? -p.steer * 0.35 : 0, 0);
+    playerBrake.value = p.braking || game.crashed ? 1 : 0;
+    for (const m of this.tails) m.emissiveIntensity = playerBrake.value * 2.6;
+  }
+
+  resetCar(): void {
+    this.spin = this.pitch = this.tilt = this.tumble = this.rest = 0;
+  }
+
+  dispose(): void {
+    this.shadowTexture.dispose();
+  }
+}
+
+function softShadow(): CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d')!;
+  const img = g.createImageData(64, 64);
+  const edge = (t: number) => Math.min(1, Math.max(0, (1 - Math.abs(t)) / 0.34));
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) img.data[(y * 64 + x) * 4 + 3] = 165 * edge((x - 31.5) / 32) * edge((y - 31.5) / 32);
+  }
+  g.putImageData(img, 0, 0);
+  return new CanvasTexture(cv);
+}

@@ -1,0 +1,134 @@
+import { KMH, type TrafficLevel, tune } from '../config';
+import type { CarType } from './cars';
+import type { RoadMap } from './maps';
+import { Player, type Controls } from './player';
+import { Rng } from './rng';
+import { Traffic } from './traffic';
+import { VEHICLE_TYPES } from './vehicleTypes';
+
+export const STEP = 1 / 60;
+
+export interface GameEvents {
+  nearMiss?(points: number, combo: number, oncoming: boolean): void;
+  bump?(): void;
+  crash?(rolled: boolean): void;
+}
+
+/**
+ * The whole game without any graphics. It runs in fixed 1/60 s steps from a
+ * seed plus the player's controls, which keeps it testable and leaves the
+ * door open for multiplayer later.
+ */
+export class Game {
+  readonly player: Player;
+  readonly traffic: Traffic;
+  score = 0;
+  combo = 0;
+  comboTimer = 0;
+  nearMisses = 0;
+  crashed = false;
+  crashSpin = 0;
+  rolled = false; // ended by rolling over
+  time = 0;
+  private bumpCooldown = 0;
+
+  constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel) {
+    this.player = new Player(car);
+    this.traffic = new Traffic(map, new Rng(seed), level);
+    const own = map.lanes.filter((l) => l.dir === 1);
+    this.player.reset(own[Math.floor(own.length / 2)].x);
+    this.traffic.reset(this.player);
+  }
+
+  step(controls: Controls): void {
+    const dt = STEP;
+    this.time += dt;
+    this.player.step(dt, controls, this.map, this.crashed);
+    this.traffic.step(dt, this.player, controls.horn && !this.crashed);
+    if (this.crashed) return;
+    if (this.player.tip >= 1) {
+      this.crashed = this.rolled = true;
+      this.combo = 0;
+      this.events.crash?.(true);
+      return;
+    }
+
+    this.comboTimer -= dt;
+    if (this.comboTimer <= 0) this.combo = 0;
+    this.bumpCooldown -= dt;
+    this.contacts();
+    const kmh = this.player.v / KMH;
+    if (kmh > 50) this.score += this.player.v * dt * (kmh / 100); // faster = more per metre
+  }
+
+  private contacts(): void {
+    const p = this.player;
+    for (const v of this.traffic.pool) {
+      if (!v.active) continue;
+      const type = VEHICLE_TYPES[v.type];
+      const dx = v.x - p.x;
+      const ds = v.s - p.s;
+      const prevDs = v.prevS - p.prevS;
+      const halfW = (type.width + p.width) / 2;
+      const halfL = (type.length + p.length) / 2;
+
+      // Slightly smaller than the bodywork, so a paint-scraping pass counts as a pass.
+      const overW = halfW * 0.94 - Math.abs(dx);
+      const overL = halfL * 0.97 - Math.abs(ds);
+      if (overW > 0 && overL > 0) {
+        this.touch(v, dx, ds, overW, overL, Math.abs(prevDs) < halfL * 0.97);
+        if (this.crashed) return;
+      } else if (prevDs > 0 && ds <= 0) {
+        const gap = Math.abs(dx) - halfW;
+        if (gap < tune.scoring.nearMissGap && p.v > tune.scoring.nearMissMinKmh * KMH && this.bumpCooldown <= 0) {
+          this.combo++;
+          this.nearMisses++;
+          this.comboTimer = tune.scoring.comboWindow;
+          const points = tune.scoring.nearMissPoints * Math.min(this.combo, tune.scoring.maxCombo)
+            * (v.dir === -1 ? tune.scoring.oncomingBonus : 1);
+          this.score += points;
+          this.events.nearMiss?.(points, this.combo, v.dir === -1);
+        }
+      }
+    }
+  }
+
+  private touch(
+    v: Traffic['pool'][number], dx: number, ds: number, overW: number, overL: number, alongside: boolean,
+  ): void {
+    const p = this.player;
+    const closing = p.v - v.v * v.dir;
+    const side = Math.sign(dx) || 1;
+    if (v.dir === 1 && (alongside || overW < 0.22)) {
+      // Side-swipe: shoved away, some speed lost.
+      p.x -= side * overW;
+      p.vx = -side * 3;
+      if (this.bumpCooldown <= 0) p.v *= 1 - tune.scoring.sideSwipeSpeedLoss;
+      this.bump();
+    } else if (ds < 0) {
+      v.v = Math.max(0, p.v - 1); // they ran into you
+      v.s -= overL;
+      this.bump();
+    } else if (closing > tune.scoring.crashKmh * KMH) {
+      this.crashed = true;
+      this.crashSpin = -side;
+      this.combo = 0;
+      p.s -= overL;
+      p.v *= 0.4;
+      p.vx = -side * 3;
+      v.wrecked = true;
+      v.v = v.dir === 1 ? v.v + closing * 0.3 : v.v * 0.2;
+      this.events.crash?.(false);
+    } else {
+      p.s -= overL; // gentle nudge from behind
+      p.v = Math.max(0, v.v * v.dir - 1);
+      this.bump();
+    }
+  }
+
+  private bump(): void {
+    this.combo = 0;
+    if (this.bumpCooldown <= 0) this.events.bump?.();
+    this.bumpCooldown = 0.6;
+  }
+}

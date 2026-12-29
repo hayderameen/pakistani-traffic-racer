@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <title>Pakistan Traffic Racer</title>
+  <link rel="stylesheet" href="/src/ui/style.css" />
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="hud" hidden>
+    <div class="stat left"><b id="score">0</b><span>score</span><i id="distance">0.0 km</i></div>
+    <div class="stat right"><b id="speed">0</b><span>km/h</span></div>
+    <div id="pop" aria-live="polite"></div>
+  </div>
+  <div id="touch" hidden>
+    <button data-key="left" aria-label="Steer left">◀</button>
+    <button data-key="right" aria-label="Steer right">▶</button>
+    <button data-key="horn" aria-label="Horn">Horn</button>
+    <button data-key="brake" aria-label="Brake">Brake</button>
+    <button data-key="gas" aria-label="Accelerate">Gas</button>
+  </div>
+  <button id="pause" hidden aria-label="Pause">II</button>
+  <main id="menu">
+    <h1 id="title">Pakistan Traffic Racer</h1>
+    <p id="result">Loading vehicles</p>
+    <section id="garage" aria-label="Choose your car" hidden></section>
+    <div id="maps" hidden></div>
+    <button id="resume" hidden>Resume</button>
+    <button id="change-car" hidden>Change car</button>
+    <p id="help">Arrow keys or WASD to drive. <kbd>H</kbd> horn, <kbd>C</kbd> camera, <kbd>P</kbd> pause, <kbd>R</kbd> restart, <kbd>M</kbd> mute, <kbd>T</kbd> tuning.</p>
+    <button id="credits-open">Credits</button>
+  </main>
+  <dialog id="plate" aria-label="Number plate"></dialog>
+  <dialog id="credits">
+    <h2>Credits</h2>
+    <p>"Van" by Poly by Google and "Bus" by jeremy, from <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a>,
+      used under <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a>. Resized and recoloured.</p>
+    <p>"2017 Suzuki Alto Works" by <a href="https://sketchfab.com/supercarmodels" target="_blank" rel="noopener">DisneyCars</a>, from <a href="https://sketchfab.com/3d-models/2017-suzuki-alto-works-0fda9e9048524ddba8f13e64de958f70" target="_blank" rel="noopener">Sketchfab</a>,
+      used under <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>. Simplified and recoloured.</p>
+    <p>"Suzuki Swift" by Casacade Models, from <a href="https://sketchfab.com/3d-models/suzuki-swift-218c3c0c6afd4d0eb343bd50d8868fd0" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"2014 Toyota Corolla E180 EU with interior" by Armored Wave, from <a href="https://sketchfab.com/3d-models/2014-toyota-corolla-e180-eu-with-interior-36f95efb0585464cae43a25a3b3392e8" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"honda civic low poly" by klebermanto2016, from <a href="https://sketchfab.com/3d-models/honda-civic-low-poly-0bbe83b58a204d3e9903f445535dd6ca" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Honda Civic 2022" by Ricy, from <a href="https://sketchfab.com/3d-models/honda-civic-2022-free-download-d5ca29a5d2f341b691118ffb5560b19b" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Toyota Mark X (GRX133)" by Mona x Supercars, from <a href="https://sketchfab.com/3d-models/toyota-mark-x-grx133-0aee2d5468714fbc9a4165444d69ce4c" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"'20 Hyundai Sonata | Rover" by S.K., from <a href="https://sketchfab.com/3d-models/20-hyundai-sonata-rover-60be2868b10147d48b421f261a5b3fed" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured; also adapted into the Sonata N Line.</p>
+    <p>"2015 Hyundai Tucson" by razor24, from <a href="https://sketchfab.com/3d-models/2015-hyundai-tucson-7674a3bd168a451daf73fc0a33d39589" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Kia Sportage SL 2011-2014" by farhad.Guli, from <a href="https://sketchfab.com/3d-models/kia-sportage-sl-2011-2014-f15205a444fb42f7a2ebf6765a36026a" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Kia Sportage" by karaman.arman, from <a href="https://sketchfab.com/3d-models/kia-sportage-98a84407998a4bc6b4dee912b289f15b" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Haval H6 HEV 2024" by GARAGISTA, from <a href="https://sketchfab.com/3d-models/haval-h6-hev-2024-5f4841ba0ea344b0b78f1938c6f3dd37" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Honda City 2017" by dewa, from <a href="https://sketchfab.com/3d-models/honda-city-2017-75671276d4da476294202a5dc050a99e" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Haval H6 GT" by GARAGISTA, from <a href="https://sketchfab.com/3d-models/haval-h6-gt-eb25eac05c4e4e0ca2eb8a7877a8e3a1" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Toyota Prado 2025" by sultan, from <a href="https://sketchfab.com/3d-models/toyota-prado-2025-d314ebc5f7b94f4fb1ee98a207b0ce34" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Toyota Land Cruiser" by Belmihoub, from <a href="https://sketchfab.com/3d-models/toyota-land-cruiser-02b24fb33fea40599207cd90998abd66" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Lowpoly TukTuk" by Cutieunicorn, from <a href="https://sketchfab.com/3d-models/lowpoly-tuktuk-a1b50f0f62594d13bb2e3a8edcf38f69" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"Pakistani Truck" by Sba Stuff, from <a href="https://sketchfab.com/3d-models/pakistani-truck-44fef485de0b45d09665582cf395ff9a" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>, simplified and recoloured.</p>
+    <p>"2008 Mercedes-Benz C63 AMG" by Ddiaz Design, from <a href="https://sketchfab.com/3d-models/2008-mercedes-benz-c63-amg-8f541d1d07b545799a20217c555a3948" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, simplified and recoloured.</p>
+    <p>"2022 Toyota Land Cruiser 300 VX.R" by Ddiaz Design, from <a href="https://sketchfab.com/3d-models/2022-toyota-land-cruiser-300-vxr-3dfcd7904cdb4e52afa3ce59fa59e1a5" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, simplified and recoloured.</p>
+    <p>"2025 Toyota Fortuner Sigma 4 Neo Drive" by Ddiaz Design, from <a href="https://sketchfab.com/3d-models/2025-toyota-fortuner-sigma-4-neo-drive-f0a74cbf36d94b3099410312d7abf154" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>, simplified and recoloured.</p>
+    <p>"Audi A6 C7 Limousine" by KOElkast1007, from <a href="https://sketchfab.com/3d-models/audi-a6-c7-limousine-6f437b447b87420fae3b56220d0a401e" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://sketchfab.com/licenses" target="_blank" rel="noopener">Sketchfab Standard licence</a>, simplified and recoloured.</p>
+    <p>"Motorbike - Honda CG 125" by LazyAstronaut3D, from <a href="https://sketchfab.com/3d-models/motorbike-honda-cg-125-88a3e4989054480f9485cc658419de47" target="_blank" rel="noopener">Sketchfab</a>,
+      <a href="https://sketchfab.com/licenses" target="_blank" rel="noopener">Sketchfab Standard licence</a>, simplified and recoloured.</p>
+    <p>Pickup by Quaternius (public domain).</p>
+    <form method="dialog"><button>Close</button></form>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
