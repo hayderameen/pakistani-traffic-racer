@@ -121,6 +121,27 @@ Pick Calm, Normal, Busy or Chaos on the menu, or while paused. Each has its own 
 What each one means is under `trafficLevels` in `src/config.ts`: how full the road is, how often drivers change lanes,
 how long they indicate, how much warning they give you, how closely they follow and how much their speeds differ.
 
+## The motorway: Lahore to Islamabad
+
+The real M-2 is about 375 km. In the game it is **10 km, because 5 minutes at 120 km/h is 10 km**
+(120 km/h = 2 km a minute). One game kilometre stands for about 37 real ones. Reaching Islamabad ends the drive with a bonus,
+and your fastest time is remembered.
+
+On the way: Minar-e-Pakistan and Badshahi Mosque, River Ravi, Ravi Toll Plaza, Sheikhupura, Hiran Minar, the service areas,
+Chenab and Jhelum, the Salt Range, Kallar Kahar Lake, Balkasar's oil pumps, Islamabad Airport, Islamabad Toll Plaza and Faisal Mosque.
+The order is real, the distances are approximate, and the monuments stand much closer to the road than they really do.
+
+| What you want | What to change in `src/config.ts` |
+|---|---|
+| A longer or shorter drive | `m2.lengthKm` |
+| Sharper or gentler bends in the hills | `m2.saltRangeBendRadius` (smaller = sharper) |
+| Steeper hills | `m2.hillRadius` (smaller = steeper) |
+| A smoother game on a slow phone | in `graphics`: `reflections`, `shadows`, then `grass` and `trees` |
+| Clearer or hazier air | `graphics.haze` |
+
+If the game runs slowly it turns these off by itself, one at a time. Places and their positions are in `src/sim/m2.ts`,
+and the buildings are in `src/render/m2/landmarks.ts`. GT Road still has the older, simpler look.
+
 ## Potholes
 
 GT Road has them, from small ones to craters, some full of water. How each wheel meets a hole is worked out like this (`src/sim/potholes.ts`):

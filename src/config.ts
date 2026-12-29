@@ -277,7 +277,7 @@ export const roadTuning = {
       c63: 0.25, audiA6: 0.35, wagon: 2, pickup: 1.5, bus: 1.5, truck: 2.5,
     },
     potholesPerKm: 0,
-    bendRadius: 1500,
+    bendRadius: 1500, // not used on the M-2: see `m2` below
     hillRadius: 9000,
   },
   gtRoad: {
@@ -289,6 +289,28 @@ export const roadTuning = {
     bendRadius: 1300,
     hillRadius: 14000,
   },
+};
+
+/** THE M-2 DRIVE, LAHORE TO ISLAMABAD (really about 375 km) */
+export const m2 = {
+  lengthKm: 10, // 5 minutes at a steady 120 km/h: 120 / 60 * 5 = 10
+  plainsBendRadius: 1500, // sharpest bend in Punjab, metres
+  saltRangeBendRadius: 800, // sharpest bend in the Salt Range
+  hillRadius: 5200, // smaller = steeper crests
+  arriveBonus: 5000, // points for reaching Islamabad
+};
+
+/** PICTURE QUALITY on the motorway. The game lowers these by itself if the device is too slow. */
+export const graphics = {
+  shadows: 1, // 0 = only soft blobs under the cars
+  shadowSize: 2048, // sharpness of shadows; 1024 is lighter
+  shadowDistance: 95, // metres ahead that real shadows reach
+  reflections: 1, // 1 = your car mirrors the trees, signs and traffic it passes; 0 = only sky
+  reflectionSize: 128, // sharpness of those reflections
+  grass: 1, // 0 = none, 1 = normal, 2 = twice as thick
+  trees: 1,
+  haze: 1, // 0 = crystal clear, 2 = smoggy
+  sunlight: 1,
 };
 
 /** One kind of number plate */

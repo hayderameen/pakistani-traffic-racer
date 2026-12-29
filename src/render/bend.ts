@@ -1,4 +1,4 @@
-import { Color, type Material, MeshLambertMaterial, Vector2 } from 'three';
+import { Color, type CubeTexture, type Material, MeshStandardMaterial, type Texture, Vector2 } from 'three';
 
 /**
  * The road is really dead straight. While drawing, the graphics card bends
@@ -7,9 +7,10 @@ import { Color, type Material, MeshLambertMaterial, Vector2 } from 'three';
  */
 export const bendUniform = { value: new Vector2() };
 
-type Shader = Parameters<Material['onBeforeCompile']>[0];
+export type Shader = Parameters<Material['onBeforeCompile']>[0];
 
-export function bendable<T extends Material>(m: T, extra?: (s: Shader) => void): T {
+/** `key` must differ for every different `extra`, or three.js would mix the materials up. */
+export function bendable<T extends Material>(m: T, extra?: (s: Shader) => void, key = 'vehicle'): T {
   m.onBeforeCompile = (shader) => {
     shader.uniforms.uBend = bendUniform;
     shader.vertexShader = shader.vertexShader
@@ -26,12 +27,35 @@ export function bendable<T extends Material>(m: T, extra?: (s: Shader) => void):
         gl_Position = projectionMatrix * mvPosition;`);
     extra?.(shader);
   };
-  m.customProgramCacheKey = () => (extra ? 'bend-vehicle' : 'bend');
+  m.customProgramCacheKey = () => (extra ? `bend-${key}` : 'bend');
   return m;
 }
 
 /** 1 while your own car is braking. Traffic has one value per vehicle instead. */
 export const playerBrake = { value: 0 };
+
+/** The live picture of what is around your car, for its paint and glass to mirror (see Motorway.reflect). */
+export const playerMirror = { map: { value: null as CubeTexture | null }, on: { value: 0 } };
+
+/** Adds the live picture to one of your car's shiny materials. `share` = how mirror-like it is. */
+export function mirrored(m: MeshStandardMaterial, share: number): void {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.uMirror = playerMirror.map;
+    s.uniforms.uMirrorOn = playerMirror.on;
+    s.uniforms.uShare = { value: share };
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform samplerCube uMirror;\nuniform float uMirrorOn, uShare;')
+      .replace('#include <opaque_fragment>', /* glsl */ `
+        if ( uMirrorOn > 0.5 ) {
+          vec3 seen = inverseTransformDirection( reflect( - geometryViewDir, normal ), viewMatrix );
+          float shine = 0.05 + 0.95 * pow( 1.0 - saturate( dot( geometryViewDir, normal ) ), 4.0 );
+          vec3 around = min( textureCube( uMirror, seen ).rgb, vec3( 2.0 ) );
+          outgoingLight = mix( outgoingLight, around, clamp( shine * uShare, 0.0, 0.8 ) );
+        }
+        #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'mirrored';
+}
 
 /** Paint colour of your own car. */
 export const playerPaint = { value: new Color('#f2f2ee') };
@@ -41,8 +65,9 @@ export const playerPaint = { value: new Color('#f2f2ee') };
  * (see compact() in shapes.ts), so only bodywork takes the paint colour and the
  * lamps light up without needing any extra objects.
  */
-export function vehicleMaterial(): MeshLambertMaterial {
-  return bendable(new MeshLambertMaterial({ vertexColors: true }), (s) => {
+export function vehicleMaterial(sky: Texture | null): MeshStandardMaterial {
+  const m = new MeshStandardMaterial({ vertexColors: true, roughness: 0.32, metalness: 0.05, envMap: sky, envMapIntensity: 0.6 });
+  return bendable(m, (s) => {
     s.uniforms.uBrake = playerBrake;
     s.uniforms.uPaint = playerPaint;
     s.vertexShader = s.vertexShader

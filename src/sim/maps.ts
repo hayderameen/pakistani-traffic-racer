@@ -1,4 +1,5 @@
 import { roadTuning } from '../config';
+import { M2_LENGTH, m2Bend, m2Hill } from './m2';
 import type { VehicleId } from './vehicleTypes';
 
 export interface Lane {
@@ -25,6 +26,10 @@ export interface RoadMap {
   potholesPerKm: number;
   bend: number; // sharpest curve (1 / radius)
   hill: number;
+  /** metres to the end of the road, if it has one */
+  length?: number;
+  /** the road's own shape, instead of the gentle repeating one */
+  shape?: { bend(s: number): number; hill(s: number): number };
   look: {
     skyTop: number; horizon: number; ground: number; groundFar: number; hills: number;
     trees: 'eucalyptus' | 'shisham'; houses: boolean; hillHeight: number;
@@ -37,7 +42,8 @@ export const MAPS: RoadMap[] = [
   {
     id: 'motorway',
     name: 'M-2 Motorway',
-    blurb: 'Three lanes, one direction. Fast cars, buses and trucks.',
+    blurb: `Lahore to Islamabad in ${M2_LENGTH / 1000} km, past the rivers and over the Salt Range.`,
+    length: M2_LENGTH, shape: { bend: m2Bend, hill: m2Hill },
     lanes: [
       { x: -3.6, dir: 1, speed: 0.88 },
       { x: 0, dir: 1, speed: 1 },
@@ -76,10 +82,12 @@ export const MAPS: RoadMap[] = [
 
 /** Curve of the road at distance s. Positive bends right. Flat for the first stretch. */
 export function bendAt(map: RoadMap, s: number): number {
+  if (map.shape) return map.shape.bend(s);
   const fadeIn = Math.min(1, Math.max(0, (s - 200) / 600));
   return map.bend * fadeIn * Math.sin(s / 410) * Math.sin(s / 1130 + 0.9);
 }
 export function hillAt(map: RoadMap, s: number): number {
+  if (map.shape) return map.shape.hill(s);
   const fadeIn = Math.min(1, Math.max(0, (s - 200) / 600));
   const h = Math.sin(s / 530 + 1) * Math.cos(s / 900);
   return map.hill * fadeIn * (h > 0 ? h : h * 0.45); // crests stay gentle so you can always see ahead

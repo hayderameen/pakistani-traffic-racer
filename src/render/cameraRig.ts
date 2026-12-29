@@ -55,8 +55,9 @@ export class CameraRig {
     const sy = Math.sin(this.time * 61 + 1) * rumble;
 
     const cam = this.camera;
-    const dist = bonnet ? 0.2 : t.distance * (high ? 1.45 : 1) - p.accel * 0.025 * (game.crashed ? 0 : 1);
-    const height = bonnet ? 1.32 : t.height * (high ? 1.9 : 1);
+    const { length, height: tall } = game.car; // the bonnet camera sits just ahead of the windscreen, whatever the car
+    const dist = bonnet ? -length * 0.21 : t.distance * (high ? 1.45 : 1) - p.accel * 0.025 * (game.crashed ? 0 : 1);
+    const height = bonnet ? tall * 0.86 : t.height * (high ? 1.9 : 1);
     cam.position.set(this.x + sx, height + sy, dist);
     cam.lookAt(this.look + sx * 0.5, bonnet ? 1.1 : t.lookHeight, -t.lookAhead);
     cam.rotateZ(-p.vx * 0.0022);

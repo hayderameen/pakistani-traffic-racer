@@ -1,12 +1,13 @@
 import {
-  BoxGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, MeshBasicMaterial,
-  MeshLambertMaterial, PlaneGeometry, Quaternion, type Scene, Vector3,
+  BoxGeometry, type BufferGeometry, CanvasTexture, Color, DoubleSide, DynamicDrawUsage, Euler, Group, InstancedBufferAttribute, InstancedMesh, type Material, Matrix4, type Mesh, MeshBasicMaterial,
+  MeshLambertMaterial, PlaneGeometry, Quaternion, type Scene, type Texture, Vector3,
 } from 'three';
 import { tune } from '../config';
 import type { Game } from '../sim/game';
 import { Change, MAX_VEHICLES } from '../sim/traffic';
 import { VEHICLE_TYPES } from '../sim/vehicleTypes';
 import { bendable, playerBrake, vehicleMaterial } from './bend';
+import { MIRROR_LAYER } from './m2/motorway';
 import type { CarModel } from './realCars';
 import type { Models } from './vehicleModels';
 
@@ -34,6 +35,7 @@ export class VehicleView {
   private lamps: InstancedMesh;
   private shadows: InstancedMesh;
   private counts = new Int32Array(VEHICLE_TYPES.length);
+  private near = new Int32Array(VEHICLE_TYPES.length);
   readonly car = new Group();
   private shell = new Group();
   private wheels: CarModel['wheels'] = [];
@@ -48,8 +50,8 @@ export class VehicleView {
   private wheelTurn = 0;
   private shadowTexture = softShadow();
 
-  constructor(scene: Scene, private models: Models) {
-    const paint = vehicleMaterial();
+  constructor(scene: Scene, private models: Models, sky: Texture | null = null) {
+    const paint = vehicleMaterial(sky);
     const inst = (geo: InstancedMesh['geometry'], mat: Material, n: number) => {
       const m = new InstancedMesh(geo, mat, n);
       m.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -58,7 +60,7 @@ export class VehicleView {
       scene.add(m);
       return m;
     };
-    this.bodies = VEHICLE_TYPES.map((t) => {
+    this.bodies = VEHICLE_TYPES.map((t, type) => {
       const m = inst(models[t.id].body, paint, MAX_VEHICLES);
       m.setColorAt(0, C.set(0xffffff)); // creates the per-vehicle colour list
       const brake = (m.geometry.attributes.brake as InstancedBufferAttribute | undefined)
@@ -67,6 +69,10 @@ export class VehicleView {
       m.geometry.setAttribute('brake', brake);
       this.brakes.push(brake);
       m.userData.shared = true;
+      m.castShadow = m.receiveShadow = true;
+      m.onBeforeShadow = () => { m.count = this.near[type]; };
+      m.onAfterShadow = () => { m.count = this.counts[type]; };
+      m.layers.enable(MIRROR_LAYER);
       return m;
     });
     this.art = inst(models.truckArt.shape, bendable(new MeshLambertMaterial({ map: models.truckArt.picture, alphaTest: 0.5, side: DoubleSide })), MAX_VEHICLES);
@@ -95,18 +101,25 @@ export class VehicleView {
       object.rotation.order = 'YXZ';
       this.car.add(object);
     }
-    this.car.traverse((o) => { o.frustumCulled = false; o.userData.shared = true; });
+    this.car.traverse((o) => {
+      o.frustumCulled = false;
+      o.userData.shared = true;
+      const m = o as Mesh<BufferGeometry, Material>;
+      if (m.isMesh) { m.castShadow = !m.material.transparent; m.receiveShadow = true; }
+    });
   }
 
   /** k is how far we are between two game steps (0..1), for smooth motion on any screen. */
   update(game: Game, k: number, dt: number, playerS: number, playerX: number): void {
     this.counts.fill(0);
+    this.near.fill(0);
     let lamps = 0;
     let shadows = 0;
     const blink = game.time % 0.7 < 0.4;
 
-    for (const v of game.traffic.pool) {
-      if (!v.active) continue;
+    // Nearest first, so that only those close enough to have a real shadow are drawn into it
+    for (let pass = 0; pass < 2; pass++) for (const v of game.traffic.pool) {
+      if (!v.active || (Math.abs(v.s - playerS - 40) < 75) !== (pass === 0)) continue;
       const type = VEHICLE_TYPES[v.type];
       const model = this.models[type.id];
       const x = lerp(v.prevX, v.x, k);
@@ -119,6 +132,7 @@ export class VehicleView {
       TILT.setFromEuler(E.set(hit * bounce * 0.05, yaw, -hit * v.hopSide * Math.cos(v.hop * 12) * 0.075));
       M.compose(P.set(x, hit * Math.max(0, bounce) * 0.13, z), hit ? TILT : Q, S.set(1, 1, 1));
       const i = this.counts[v.type]++;
+      if (pass === 0) this.near[v.type] = i + 1;
       const body = this.bodies[v.type];
       body.setMatrixAt(i, M);
       body.setColorAt(i, model.colors[Math.floor(v.color * model.colors.length)]);

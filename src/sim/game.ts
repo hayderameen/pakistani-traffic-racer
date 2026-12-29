@@ -1,4 +1,4 @@
-import { KMH, type TrafficLevel, tune } from '../config';
+import { KMH, m2, type TrafficLevel, tune } from '../config';
 import type { CarType } from './cars';
 import type { RoadMap } from './maps';
 import { Player, type Controls } from './player';
@@ -9,12 +9,15 @@ import { VEHICLE_TYPES } from './vehicleTypes';
 
 export const STEP = 1 / 60;
 
+const COAST: Controls = { steer: 0, gas: false, brake: false, horn: false };
+
 export interface GameEvents {
   nearMiss?(points: number, combo: number, oncoming: boolean): void;
   bump?(): void;
   /** force: 0 = glided over, 1 = hard hit */
   pothole?(force: number, side: number, drop: number): void;
   crash?(rolled: boolean): void;
+  arrive?(): void;
 }
 
 /**
@@ -34,6 +37,7 @@ export class Game {
   crashSpin = 0;
   rolled = false; // ended by rolling over
   time = 0;
+  arrived = false; // reached the end of the road; the car now rolls to a stop by itself
   private bumpCooldown = 0;
   private knock = { force: 0, drop: 0, side: 0 };
 
@@ -49,11 +53,17 @@ export class Game {
   step(controls: Controls): void {
     const dt = STEP;
     this.time += dt;
-    this.player.step(dt, controls, this.map, this.crashed);
+    this.player.step(dt, this.arrived ? COAST : controls, this.map, this.crashed);
     this.player.bumps(dt, this.potholes, this.knock);
     if (this.knock.drop > 0.004 && !this.crashed) this.events.pothole?.(this.knock.force, this.knock.side, this.knock.drop);
     this.traffic.step(dt, this.player, controls.horn && !this.crashed);
-    if (this.crashed) return;
+    if (this.crashed || this.arrived) return;
+    if (this.map.length && this.player.s >= this.map.length) {
+      this.arrived = true;
+      this.score += m2.arriveBonus;
+      this.events.arrive?.();
+      return;
+    }
     if (this.player.tip >= 1) {
       this.crashed = this.rolled = true;
       this.combo = 0;

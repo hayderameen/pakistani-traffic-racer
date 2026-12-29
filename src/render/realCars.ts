@@ -3,8 +3,9 @@ import {
   Scene, SphereGeometry, type Texture, type WebGLRenderer,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarType } from '../sim/cars';
-import { playerPaint } from './bend';
+import { mirrored, playerPaint } from './bend';
 import type { Lamps } from './modelLoader';
 
 /** The car you drive. Wheels are separate so they can turn. */
@@ -21,7 +22,7 @@ const url = (id: string) => `${import.meta.env.BASE_URL}models/cars/${id}.glb`;
 
 let reflections: Texture | undefined;
 /** A tiny picture of sky and road for the paint and glass to reflect. Made once, shared by every car. */
-export function makeReflections(renderer: WebGLRenderer): void {
+export function makeReflections(renderer: WebGLRenderer, clouds: Texture): Texture {
   const scene = new Scene();
   const ball = new SphereGeometry(10, 32, 32);
   const sky = [[-1, 0x24272a], [-0.06, 0x3a3e40], [0.0, 0x8b9087], [0.03, 0xe8eef0], [0.3, 0xa9c6e0], [1, 0x4f83bd]] as const;
@@ -39,11 +40,14 @@ export function makeReflections(renderer: WebGLRenderer): void {
   const sun = new Mesh(new SphereGeometry(1.1, 12, 8), new MeshBasicMaterial({ color: new Color(14, 12.5, 10) }));
   sun.position.set(-4, 7, 3);
   const dome = new Mesh(ball, new MeshBasicMaterial({ vertexColors: true, side: BackSide }));
-  scene.add(dome, sun);
+  // the photographed sky covers the upper half
+  const photo = new Mesh(new SphereGeometry(9.8, 32, 12, 0, Math.PI * 2, 0, Math.PI / 2 - 0.03), new MeshBasicMaterial({ map: clouds, side: BackSide, color: new Color(1.25, 1.25, 1.25) }));
+  scene.add(dome, photo, sun);
   const maker = new PMREMGenerator(renderer);
   reflections = maker.fromScene(scene, 0.01, 0.1, 100, { size: 128 }).texture;
   maker.dispose();
-  for (const m of [dome, sun]) { m.geometry.dispose(); m.material.dispose(); }
+  for (const m of [dome, photo, sun]) { m.geometry.dispose(); m.material.dispose(); }
+  return reflections;
 }
 
 /** Loads one car made by tools/build-cars.mjs. */
@@ -55,8 +59,13 @@ export async function loadRealCar(car: CarType): Promise<CarModel> {
   scene.traverse((o) => {
     const mesh = o as Mesh<BufferGeometry, MeshStandardMaterial>;
     if (!mesh.isMesh) return;
-    shapes.push(mesh.geometry);
     const m = mesh.material;
+    if (m.name === 'paint' || m.name === 'glass' || m.name === 'tint') { // some models came with faceted panels, which spoils reflections
+      const faceted = mesh.geometry;
+      mesh.geometry = toCreasedNormals(faceted, 0.62);
+      faceted.dispose();
+    }
+    shapes.push(mesh.geometry);
     if (['glass', 'lens', 'redlens'].includes(m.name)) mesh.renderOrder = m.name === 'glass' ? 2 : 1;
     if (materials.has(m)) return;
     materials.add(m);
@@ -67,15 +76,18 @@ export async function loadRealCar(car: CarType): Promise<CarModel> {
       m.roughness = 0.24;
       m.metalness = 0.12;
       m.envMapIntensity = 0.75;
+      mirrored(m, 0.9);
     } else if (m.name === 'glass') {
       m.color.set(0x0b1013);
       Object.assign(m, { transparent: true, opacity: 0.72, roughness: 0.04, metalness: 0, side: FrontSide, depthWrite: false, envMapIntensity: 1 });
+      mirrored(m, 1);
     } else if (m.name === 'lens') {
       m.color.set(0xffffff);
       Object.assign(m, { transparent: true, opacity: 0.14, roughness: 0.05, metalness: 0, side: FrontSide, depthWrite: false, envMapIntensity: 1 });
     } else if (m.name === 'tint') {
       m.color.set(0x07090b);
       Object.assign(m, { roughness: 0.08, metalness: 0, envMapIntensity: 0.9 });
+      mirrored(m, 1);
     } else if (m.name === 'redlens') {
       m.color.set(0x5a0508);
       m.emissive.set(0xff1408);
