@@ -1,4 +1,4 @@
-import { NeutralToneMapping, NoToneMapping, PCFShadowMap, type Texture, WebGLRenderer } from 'three';
+import { NeutralToneMapping, PCFShadowMap, type Texture, WebGLRenderer } from 'three';
 import { CameraRig, VIEWS } from './render/cameraRig';
 import { VehicleView } from './render/vehicles';
 import { playerPaint } from './render/bend';
@@ -7,16 +7,22 @@ import { loadVehicles, type Models } from './render/vehicleModels';
 import { PotholeView } from './render/potholes';
 import { Plate } from './render/plate';
 import { loadPictures, type Pictures } from './render/m2/materials';
-import { Motorway } from './render/m2/motorway';
-import { World } from './render/world';
+import { Country } from './render/country';
+import { gtRoadLand } from './render/gt/gtRoad';
+import { watch } from './render/m2/kit';
+import { motorwayLand } from './render/m2/motorway';
 import { Game, STEP } from './sim/game';
 import { MAPS, type RoadMap } from './sim/maps';
 import { PLACES } from './sim/m2';
+import { townAt, townS } from './sim/gt';
 import { CARS, type CarType } from './sim/cars';
 import { looks, m2, type TrafficLevelId, trafficLevels, tune } from './config';
+import { DashboardView } from './ui/dashboard';
 import { Garage } from './ui/garage';
+import { GarageDb } from './ui/garageDb';
 import { Input } from './ui/input';
 import { PlatePicker } from './ui/platePicker';
+import { RoadMapView } from './ui/roadMap';
 import { Sound } from './ui/sound';
 import { createTrafficPicker, trafficLevel } from './ui/trafficPicker';
 import { createTuningPanel, type Stats } from './ui/tuningPanel';
@@ -24,7 +30,7 @@ import { createTuningPanel, type Stats } from './ui/tuningPanel';
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const ui = {
   hud: $('hud'), touch: $('touch'), menu: $('menu'), title: $('title'), result: $('result'), maps: $('maps'),
-  resume: $('resume'), pause: $('pause'), score: $('score'), speed: $('speed'), distance: $('distance'), pop: $('pop'), route: $('route'), next: $('next'), here: $('here'),
+  resume: $('resume'), pause: $('pause'), score: $('score'), speed: $('speed'), distance: $('distance'), pop: $('pop'), route: $('route'), endRun: $('end-run'), here: $('here'),
 };
 const touchScreen = matchMedia('(pointer: coarse)').matches;
 
@@ -32,11 +38,14 @@ const renderer = new WebGLRenderer({ canvas: $<HTMLCanvasElement>('view'), antia
 const rig = new CameraRig();
 const plate = new Plate();
 const sound = new Sound();
+const db = new GarageDb();
+const dash = new DashboardView($<HTMLCanvasElement>('dash'));
+const roadMap = new RoadMapView($<HTMLCanvasElement>('map'));
 const stats: Stats = { fps: 0, drawCalls: 0, triangles: 0, vehicles: 0 };
 const panel = createTuningPanel(stats);
 
 let game: Game;
-let world: World | Motorway;
+let world: Country;
 let pictures: Pictures;
 let sky: Texture;
 let vehicles: VehicleView;
@@ -48,7 +57,9 @@ let state: 'menu' | 'playing' | 'paused' | 'over' = 'menu';
 let runLevel: TrafficLevelId = trafficLevel; // easiest traffic used in this run: its best score is the one that counts
 let overTimer = 0;
 let lag = 0;
-let passed = 0; // places on the M-2 already announced
+let passed = 0; // places already announced
+let counted = 0; // how far along the road the odometer has been brought up to date
+ui.hud.classList.toggle('thumbs', touchScreen);
 
 // ---- starting and stopping -------------------------------------------------
 
@@ -56,10 +67,8 @@ function load(map: RoadMap): void {
   vehicles?.dispose();
   holes?.dispose();
   world?.dispose();
-  world = map.id === 'motorway' ? new Motorway(map, pictures, sky) : new World(map, renderer.capabilities.getMaxAnisotropy());
-  const real = world instanceof Motorway && world.shadows;
-  renderer.toneMapping = world instanceof Motorway ? NeutralToneMapping : NoToneMapping;
-  renderer.shadowMap.enabled = real;
+  world = new Country(map, pictures, sky, map.id === 'motorway' ? motorwayLand : gtRoadLand);
+  renderer.shadowMap.enabled = world.shadows;
   ui.route.hidden = !map.length;
   vehicles = new VehicleView(world.scene, models, sky);
   holes = new PotholeView(world.scene, renderer.capabilities.getMaxAnisotropy());
@@ -84,21 +93,37 @@ function newGame(map: RoadMap): void {
     },
     arrive: () => { sound.whoosh(); popup('Islamabad! +5,000'.replace('5,000', m2.arriveBonus.toLocaleString())); overTimer = 3.2; },
     bump: () => { rig.hit(0.5); sound.thud(); },
-    crash: (rolled) => { rig.hit(rolled ? 1.2 : 2.2); sound.crash(); navigator.vibrate?.(180); overTimer = rolled ? 2.8 : 1.6; },
+    crash: (rolled) => { rig.hit(rolled ? 1.2 : 2.2); sound.crash(); navigator.vibrate?.(180);
+      if (!game.rules.respawn) overTimer = rolled ? tune.respawn.waitAfterRoll : tune.respawn.waitAfterCrash;
+    },
+    respawn: (seconds) => { vehicles.resetCar(); rig.snap(game.player.x); counted = game.player.s; popup(`Untouchable for ${Math.round(seconds)} seconds`, '', true); },
+    toll: () => sound.beep(),
   }, trafficLevels[trafficLevel]);
   runLevel = trafficLevel;
   passed = 0;
+  counted = game.player.s;
+  dash.setCar(car);
   vehicles.resetCar();
   rig.snap(game.player.x);
   lag = 0;
 }
 
 function play(map: RoadMap): void {
+  saveBest();
   if (game.map !== map) load(map);
   else newGame(map);
   sound.start();
   sound.setCar(car);
   setState('playing');
+}
+
+/** Keeps the score if it is the best on this road and traffic level. Returns the best before this run. */
+function saveBest(): number {
+  if (!game) return 0;
+  const key = `best:${game.map.id}${runLevel === 'normal' ? '' : `:${runLevel}`}`;
+  const best = Number(localStorage.getItem(key) ?? 0);
+  if (game.score > best) localStorage.setItem(key, String(Math.floor(game.score)));
+  return best;
 }
 
 function setState(next: typeof state): void {
@@ -113,17 +138,16 @@ function setState(next: typeof state): void {
   garage.show(state !== 'paused');
   ui.menu.classList.toggle('garage', state !== 'paused');
   if (state === 'menu') { ui.title.textContent = 'Pakistan Traffic Racer'; ui.result.textContent = ''; }
-  if (!playing) input.release();
+  ui.endRun.hidden = state !== 'paused';
+  if (!playing) { input.release(); db.save(); }
   (document.activeElement as HTMLElement | null)?.blur?.();
   if (state === 'paused') { ui.title.textContent = 'Paused'; ui.result.textContent = ''; }
   if (state === 'over') {
-    const key = `best:${game.map.id}${runLevel === 'normal' ? '' : `:${runLevel}`}`; // one best score per traffic level
-    const best = Number(localStorage.getItem(key) ?? 0);
+    const best = saveBest(); // one best score per traffic level
     const score = Math.floor(game.score);
-    if (score > best) localStorage.setItem(key, String(score));
-    ui.title.textContent = game.arrived ? 'Welcome to Islamabad' : score > best ? 'New best!' : game.rolled ? 'Rolled over' : 'Crashed';
+    ui.title.textContent = game.arrived ? 'Welcome to Islamabad' : score > best ? 'New best!' : game.rolled ? 'Rolled over' : game.crashed ? 'Crashed' : 'Run over';
     ui.result.textContent = `Score ${score.toLocaleString()}   Best ${Math.max(score, best).toLocaleString()}\n`
-      + `${(game.player.s / 1000).toFixed(1)} km, ${game.nearMisses} near misses`;
+      + `${(game.player.s / 1000).toFixed(1)} km, ${game.nearMisses} near misses, ${game.crashes} ${game.crashes === 1 ? 'crash' : 'crashes'}`;
     if (game.arrived) {
       const timeKey = `time:${game.map.id}`;
       const fastest = Math.min(game.time, Number(localStorage.getItem(timeKey) ?? Infinity));
@@ -150,7 +174,8 @@ async function chooseCar(next: CarType): Promise<void> {
   carModel = model;
   if (game) { newGame(game.map); if (state === 'over') setState('menu'); }
 }
-const garage = new Garage($('garage'), car, looks.yourCar, (c) => void chooseCar(c), (colour) => playerPaint.value.set(colour));
+const garage = new Garage($('garage'), car, looks.yourCar, (c) => void chooseCar(c), (colour) => playerPaint.value.set(colour), (id) => db.odometer(id));
+void db.ready.then(() => garage.show(state !== 'paused'));
 new PlatePicker($('garage'), $<HTMLDialogElement>('plate'), plate.canvas, (choice) => plate.draw(choice));
 
 ui.maps.append(createTrafficPicker((id) => {
@@ -167,7 +192,8 @@ for (const map of MAPS) {
   b.onclick = () => play(map);
   ui.maps.append(b);
 }
-$('change-car').onclick = () => { newGame(game.map); setState('menu'); };
+ui.endRun.onclick = () => setState('over');
+$('change-car').onclick = () => { saveBest(); newGame(game.map); setState('menu'); };
 ui.resume.onclick = () => setState('playing');
 $('credits-open').onclick = () => $<HTMLDialogElement>('credits').showModal();
 ui.pause.onclick = () => setState('paused');
@@ -190,7 +216,8 @@ const input = new Input(ui.touch, (code) => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') setState('paused'); });
 
-function popup(text: string, urdu = ''): void {
+function popup(text: string, urdu = '', long = false): void {
+  ui.pop.classList.toggle('long', long);
   ui.pop.textContent = text;
   if (urdu) ui.pop.append(Object.assign(document.createElement('span'), { textContent: urdu, lang: 'ur' }));
   ui.pop.classList.remove('show');
@@ -210,21 +237,25 @@ function resize(): void {
 addEventListener('resize', () => game && resize());
 
 let frames = 0;
+let steady = 0; // frames, and the time they took, leaving out pauses made by the browser
+let steadyTime = 0;
 let slowSeconds = 0;
 let windowStart = performance.now();
-function measure(now: number): void {
+function measure(now: number, dt: number): void {
   frames++;
+  if (dt < 0.2) { steady++; steadyTime += dt; }
   if (now - windowStart < 1000) return;
   stats.fps = Math.round((frames * 1000) / (now - windowStart));
   stats.drawCalls = renderer.info.render.calls; // the last picture drawn, without the car's mirror
   stats.triangles = renderer.info.render.triangles;
   stats.vehicles = game.traffic.pool.reduce((n, v) => n + Number(v.active), 0);
   // Slow device: draw fewer pixels rather than stutter
-  const slow = state === 'playing' && !document.hidden && stats.fps < 45 && now - windowStart < 1500;
+  const slow = state === 'playing' && !document.hidden && steadyTime > 0.5 && steady / steadyTime < 45;
+  steady = steadyTime = 0;
   slowSeconds = slow ? slowSeconds + 1 : 0;
   if (slowSeconds >= 3 && quality > 0.8) {
     slowSeconds = 0;
-    if (!(world instanceof Motorway && world.simplify())) {
+    if (!world.simplify()) {
       quality = Math.max(0.8, quality * 0.85);
       resize();
     }
@@ -236,20 +267,32 @@ function measure(now: number): void {
 // ---- main loop ----------------------------------------------------------------
 
 const shown = { score: -1, speed: -1, distance: -1 };
-function updateHud(): void {
+function updateHud(dt: number): void {
   const score = Math.floor(game.score);
   const speed = Math.round(game.player.v * 3.6);
   const distance = Math.floor(game.player.s / 100);
   if (score !== shown.score) ui.score.textContent = (shown.score = score).toLocaleString();
-  if (speed !== shown.speed) ui.speed.textContent = String((shown.speed = speed));
   const { length } = game.map;
+  const p = game.player;
+  if (state === 'playing' && !game.crashed) db.drive(car.id, p.s - counted);
+  counted = p.s;
+  if (state !== 'menu') {
+    const { gearbox } = car.tune.engine;
+    const gear = p.v < 0.3 ? (gearbox === 'manual' ? 'N' : 'D') : gearbox === 'manual' ? String(p.engine.gear + 1) : gearbox === 'cvt' ? 'D' : `D${p.engine.gear + 1}`;
+    dash.draw({ kmh: speed, rpm: p.engine.rpm, gear, odometer: db.odometer(car.id), trip: p.s }, dt, Math.min(innerWidth * (touchScreen ? 0.45 : 0.46), innerHeight * (touchScreen ? 0.62 : 0.8)));
+    roadMap.draw(game, dt, Math.min(innerWidth * 0.34, innerHeight * (touchScreen ? 0.32 : 0.36)));
+  }
+  if (Math.abs(speed - shown.speed) >= 10) ui.speed.textContent = `${(shown.speed = speed)} km/h`; // for screen readers
+  if (!length && distance !== shown.distance && p.s > townS(passed) - 250) {
+    const t = townAt(passed++);
+    if (state === 'playing') popup(t.name, t.urdu);
+  }
   if (length && distance !== shown.distance) {
     ui.here.style.left = `${Math.min(100, (game.player.s / length) * 100)}%`;
     while (passed < PLACES.length && game.player.s > PLACES[passed].s - 60) {
       const p = PLACES[passed++];
       if (state === 'playing' && p.s > 0 && p.kind !== 'finish') popup(p.name, p.urdu);
     }
-    ui.next.textContent = passed < PLACES.length ? `${PLACES[passed].name} ${((PLACES[passed].s - game.player.s) / 1000).toFixed(1)} km` : 'Islamabad';
   }
   if (distance !== shown.distance) ui.distance.textContent = `${((shown.distance = distance) / 10).toFixed(1)} km`;
 }
@@ -257,7 +300,8 @@ function updateHud(): void {
 let last = performance.now();
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+  const since = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.1, since);
   last = now;
 
   // The game always advances in equal 1/60 s steps, whatever the screen's refresh rate.
@@ -268,7 +312,7 @@ function frame(now: number): void {
       game.step(input.controls);
       lag -= STEP;
     }
-    if ((game.crashed || game.arrived) && (overTimer -= dt) <= 0) setState('over');
+    if ((game.arrived || (game.crashed && !game.rules.respawn)) && (overTimer -= dt) <= 0) setState('over');
   }
   const k = lag / STEP;
   const p = game.player;
@@ -276,19 +320,21 @@ function frame(now: number): void {
   const x = p.prevX + (p.x - p.prevX) * k;
   const visualDt = running ? dt : 0;
   world.update(s, visualDt);
-  vehicles.update(game, k, visualDt, s, x);
+  vehicles.update(game, k, visualDt, s, x, world.parked);
   holes.update(game.potholes, s, visualDt);
   if (state === 'menu') rig.showroom(dt, x, car.length);
   else rig.update(game, visualDt, x);
   sound.update(game, running, input.controls.gas, input.controls.horn);
-  updateHud();
-  if (world instanceof Motorway) world.reflect(renderer, x);
+  updateHud(dt);
+  world.reflect(renderer, x);
   renderer.render(world.scene, rig.camera);
-  measure(now);
+  measure(now, since);
 }
 
 try {
   renderer.shadowMap.type = PCFShadowMap;
+  renderer.toneMapping = NeutralToneMapping;
+  watch.gate = (x, s) => game.gateOpen(x, s);
   [pictures, models] = await Promise.all([loadPictures(renderer.capabilities.getMaxAnisotropy()), loadVehicles()]);
   sky = makeReflections(renderer, pictures.sky);
   await chooseCar(car);
@@ -302,4 +348,4 @@ try {
   ui.result.textContent = 'The vehicle models could not be loaded. Check your connection and reload the page.';
 }
 
-if (import.meta.env.DEV) Object.assign(window, { dev: { get game() { return game; }, get world() { return world; }, rig, renderer, stats } });
+if (import.meta.env.DEV) Object.assign(window, { dev: { get game() { return game; }, get world() { return world; }, rig, renderer, stats, db } });

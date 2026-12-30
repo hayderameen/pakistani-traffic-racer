@@ -9,6 +9,8 @@ function measure(map: (typeof MAPS)[number], level: keyof typeof trafficLevels) 
   let vehicles = 0, changes = 0, n = 0;
   for (let seed = 1; seed <= 3; seed++) {
     const g = new Game(map, CARS[3], seed, undefined, trafficLevels[level]);
+    g.player.s = g.player.prevS = 400; // past the queue at the toll plaza
+    g.traffic.reset(g.player);
     const before = new Map<object, number>();
     for (let i = 0; i < 60 * 90; i++) {
       g.player.v = 120 * KMH;

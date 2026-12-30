@@ -36,9 +36,9 @@ it.each(CARS.map((c) => [c.tune.name, c] as const))('%s matches its settings', (
   const p = alone(c);
   p.v = 0;
   let t = 0;
-  while (p.v < 100 * KMH && t < 40) { p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); t += 1 / 60; }
+  while (p.v < 100 * KMH && t < 40) { p.s = 2000; p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); t += 1 / 60; } // always the same straight bit of road
   expect(Math.abs(t - c.tune.zeroTo100)).toBeLessThan(0.3);
-  for (let i = 0; i < 60 * 120; i++) p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false);
+  for (let i = 0; i < 60 * 120; i++) { p.s = 2000; p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); }
   expect(p.v / KMH).toBeGreaterThan(c.tune.topSpeedKmh * 0.97);
   expect(p.v / KMH).toBeLessThanOrEqual(c.tune.topSpeedKmh);
   for (let i = 0; i < 400; i++) p.step(1 / 60, { ...idle, brake: true }, MAPS[0], false);
@@ -50,7 +50,7 @@ it('a car held back by a limiter is still pulling hard near top speed', () => {
     const p = alone(car(id));
     p.v = 0;
     let t = 0;
-    while (p.v < kmh * KMH && t < 200) { p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); t += 1 / 60; }
+    while (p.v < kmh * KMH && t < 200) { p.s = 2000; p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); t += 1 / 60; }
     return t;
   };
   expect(seconds('c63', 200)).toBeGreaterThan(11);
@@ -81,7 +81,8 @@ it('a close pass scores a near miss', () => {
   const g = new Game(MAPS[0], car('civicX'), 1, { nearMiss: (p) => (got += p) });
   for (const v of g.traffic.pool) v.active = false;
   const v = g.traffic.pool[0];
-  Object.assign(v, { active: true, type: 1, dir: 1, lane: 1, s: 40, prevS: 40, v: 20, wish: 20, think: 99 });
+  Object.assign(v, { active: true, type: 1, dir: 1, lane: 1, s: 2040, prevS: 2040, v: 20, wish: 20, think: 99 });
+  g.player.s = g.player.prevS = 2000;
   g.player.v = 40;
   g.player.x = v.x = v.prevX = 0;
   g.player.x = -2.3;

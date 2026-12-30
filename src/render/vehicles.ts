@@ -7,8 +7,10 @@ import type { Game } from '../sim/game';
 import { Change, MAX_VEHICLES } from '../sim/traffic';
 import { VEHICLE_TYPES } from '../sim/vehicleTypes';
 import { bendable, playerBrake, vehicleMaterial } from './bend';
-import { MIRROR_LAYER } from './m2/motorway';
+import { MIRROR_LAYER } from './country';
+import type { Parked } from './m2/kit';
 import type { CarModel } from './realCars';
+import { coarse } from './shapes';
 import type { Models } from './vehicleModels';
 
 const M = new Matrix4();
@@ -20,6 +22,11 @@ const P = new Vector3();
 const S = new Vector3(1, 1, 1);
 const UP = new Vector3(0, 1, 0);
 const C = new Color();
+const MAX_PARKED = 60;
+const KINDS = VEHICLE_TYPES.length;
+const FAR = 130; // metres from which a much simpler shape is drawn; you cannot tell at that size
+const AT_ONCE = MAX_VEHICLES + MAX_PARKED;
+const TYPE_INDEX = Object.fromEntries(VEHICLE_TYPES.map((t, i) => [t.id, i])) as Record<(typeof VEHICLE_TYPES)[number]['id'], number>;
 const FLASH = new Color(0xffffff);
 const AMBER = new Color(0xffa012);
 
@@ -34,8 +41,9 @@ export class VehicleView {
   private art: InstancedMesh;
   private lamps: InstancedMesh;
   private shadows: InstancedMesh;
-  private counts = new Int32Array(VEHICLE_TYPES.length);
-  private near = new Int32Array(VEHICLE_TYPES.length);
+  private counts = new Int32Array(KINDS * 2); // full models first, then the simple ones for far away
+  private near = new Int32Array(KINDS * 2);
+  private artCount = 0;
   readonly car = new Group();
   private shell = new Group();
   private wheels: CarModel['wheels'] = [];
@@ -60,29 +68,29 @@ export class VehicleView {
       scene.add(m);
       return m;
     };
-    this.bodies = VEHICLE_TYPES.map((t, type) => {
-      const m = inst(models[t.id].body, paint, MAX_VEHICLES);
+    this.bodies = [...VEHICLE_TYPES.map((t) => models[t.id].body), ...VEHICLE_TYPES.map((t) => coarse(models[t.id].body, t.length > 7 ? 0.3 : 0.2))].map((shape, type) => {
+      const m = inst(shape, paint, AT_ONCE);
       m.setColorAt(0, C.set(0xffffff)); // creates the per-vehicle colour list
       const brake = (m.geometry.attributes.brake as InstancedBufferAttribute | undefined)
-        ?? new InstancedBufferAttribute(new Uint8Array(MAX_VEHICLES), 1);
+        ?? new InstancedBufferAttribute(new Uint8Array(AT_ONCE), 1);
       brake.setUsage(DynamicDrawUsage);
       m.geometry.setAttribute('brake', brake);
       this.brakes.push(brake);
       m.userData.shared = true;
-      m.castShadow = m.receiveShadow = true;
+      m.castShadow = m.receiveShadow = type < KINDS;
       m.onBeforeShadow = () => { m.count = this.near[type]; };
       m.onAfterShadow = () => { m.count = this.counts[type]; };
       m.layers.enable(MIRROR_LAYER);
       return m;
     });
-    this.art = inst(models.truckArt.shape, bendable(new MeshLambertMaterial({ map: models.truckArt.picture, alphaTest: 0.5, side: DoubleSide })), MAX_VEHICLES);
+    this.art = inst(models.truckArt.shape, bendable(new MeshLambertMaterial({ map: models.truckArt.picture, alphaTest: 0.5, side: DoubleSide })), AT_ONCE);
     this.art.userData.shared = true;
     this.lamps = inst(new BoxGeometry(1, 1, 0.06), bendable(new MeshBasicMaterial()), MAX_VEHICLES * 4);
     this.lamps.setColorAt(0, C);
     const shadowMat = () => bendable(new MeshBasicMaterial({
       map: this.shadowTexture, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }));
-    this.shadows = inst(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadowMat(), MAX_VEHICLES + 1);
+    this.shadows = inst(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0.02, 0), shadowMat(), MAX_VEHICLES + 1 + MAX_PARKED);
 
     this.car.add(this.shell);
     scene.add(this.car);
@@ -110,9 +118,10 @@ export class VehicleView {
   }
 
   /** k is how far we are between two game steps (0..1), for smooth motion on any screen. */
-  update(game: Game, k: number, dt: number, playerS: number, playerX: number): void {
+  update(game: Game, k: number, dt: number, playerS: number, playerX: number, parked: readonly Parked[] = []): void {
     this.counts.fill(0);
     this.near.fill(0);
+    this.artCount = 0;
     let lamps = 0;
     let shadows = 0;
     const blink = game.time % 0.7 < 0.4;
@@ -131,14 +140,15 @@ export class VehicleView {
       const bounce = Math.sin(v.hop * 15);
       TILT.setFromEuler(E.set(hit * bounce * 0.05, yaw, -hit * v.hopSide * Math.cos(v.hop * 12) * 0.075));
       M.compose(P.set(x, hit * Math.max(0, bounce) * 0.13, z), hit ? TILT : Q, S.set(1, 1, 1));
-      const i = this.counts[v.type]++;
-      if (pass === 0) this.near[v.type] = i + 1;
-      const body = this.bodies[v.type];
+      const kind = v.type + (Math.abs(z) > FAR ? KINDS : 0);
+      const i = this.counts[kind]++;
+      if (pass === 0) this.near[kind] = i + 1;
+      const body = this.bodies[kind];
       body.setMatrixAt(i, M);
       body.setColorAt(i, model.colors[Math.floor(v.color * model.colors.length)]);
-      if (type.id === 'truck') this.art.setMatrixAt(i, M);
+      if (type.id === 'truck') this.art.setMatrixAt(this.artCount++, M);
 
-      this.brakes[v.type].setX(i, v.braking ? 1 : 0);
+      this.brakes[kind].setX(i, v.braking ? 1 : 0);
       const { tail, head } = model;
       const hazard = v.wrecked;
       const toward = v.change === Change.None ? 0 : Math.sign(this.laneX(game, v.lane) - v.x) * v.dir;
@@ -152,6 +162,23 @@ export class VehicleView {
       this.shadows.setMatrixAt(shadows++, M);
     }
 
+    let standing = 0;
+    for (const v of parked) {
+      const type = TYPE_INDEX[v.type];
+      const kind = type + (Math.abs(v.s - playerS) > FAR ? KINDS : 0);
+      if (standing >= MAX_PARKED || v.s < playerS - 60 || v.s > playerS + 620) continue;
+      standing++;
+      const i = this.counts[kind]++;
+      M.compose(P.set(v.x, v.y ?? 0, playerS - v.s), Q.setFromAxisAngle(UP, v.turn), S.set(1, 1, 1));
+      const { colors } = this.models[v.type];
+      this.bodies[kind].setMatrixAt(i, M);
+      this.bodies[kind].setColorAt(i, colors[Math.floor(v.color * colors.length)]);
+      this.brakes[kind].setX(i, 0);
+      if (v.type === 'truck') this.art.setMatrixAt(this.artCount++, M);
+      M.compose(P.set(v.x, v.y ?? 0, playerS - v.s), Q, S.set(VEHICLE_TYPES[type].width * 1.5, 1, VEHICLE_TYPES[type].length * 1.16));
+      this.shadows.setMatrixAt(shadows++, M);
+    }
+
     this.updateCar(game, dt, playerX);
     M.compose(P.set(playerX, 0, 0), Q.setFromAxisAngle(UP, this.car.rotation.y), S.set(game.player.width * 1.5, 1, game.player.length * 1.17));
     this.shadows.setMatrixAt(shadows++, M);
@@ -160,7 +187,7 @@ export class VehicleView {
       this.flush(this.bodies[t], this.counts[t]);
       this.brakes[t].needsUpdate = true;
     }
-    this.flush(this.art, this.counts[VEHICLE_TYPES.findIndex((t) => t.id === 'truck')]);
+    this.flush(this.art, this.artCount);
     this.flush(this.lamps, lamps);
     this.flush(this.shadows, shadows);
   }
@@ -226,6 +253,8 @@ export class VehicleView {
 
     this.wheelTurn = (this.wheelTurn - (p.v * dt) / this.wheelRadius) % (Math.PI * 2);
     for (const w of this.wheels) w.object.rotation.set(this.wheelTurn, w.front ? -p.steer * 0.35 : 0, 0);
+    // Flickers while nothing can touch it
+    this.car.visible = game.ghost <= 0 || (game.ghost * tune.respawn.blinksPerSecond) % 1 > 0.4;
     playerBrake.value = p.braking || game.crashed ? 1 : 0;
     for (const m of this.tails) m.emissiveIntensity = playerBrake.value * 2.6;
   }

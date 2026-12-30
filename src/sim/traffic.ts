@@ -42,6 +42,7 @@ export class Vehicle {
   dodgeTo = 0;
   look = 0; // time until it checks the road ahead again
   ease = 0; // speed it wants to slow to for a hole, 0 = none
+  pay = 0; // seconds this driver will stop at the toll booth
   jolt = 0; // seconds of slowing left after a hit
   hop = 9; // seconds since the last hit, for drawing
   hopSize = 0;
@@ -63,14 +64,44 @@ export class Traffic {
 
   reset(player: Player): void {
     for (const v of this.pool) v.active = false;
+    const gate = this.map.gates[0]?.s ?? player.s;
     for (let i = 0; i < this.map.lanes.length; i++) {
       this.nextGap[i] = this.rollGap(0, i);
-      let s = 90 + this.rng.range(0, 110);
+      if (this.map.gates.length && this.map.lanes[i].dir === 1) this.queue(i, player, gate);
+      let s = gate - player.s + 45 + this.rng.range(0, 90);
       while (s < SPAWN_AHEAD) {
         if (!this.wouldWall(i, player.s + s)) this.spawn(i, player.s + s);
         s += this.rollGap(0, i);
       }
     }
+  }
+
+  /** Vehicles standing nose to tail before the toll booths, and a few behind you. */
+  private queue(lane: number, player: Player, gate: number): void {
+    const x = this.map.lanes[lane].x;
+    const yours = Math.abs(x - player.x) < 1.8;
+    let s = gate - 1;
+    while (s > gate - 150) {
+      const type = this.pickType(this.laneRank(lane));
+      const half = VEHICLE_TYPES[type].length / 2;
+      s -= half;
+      if (yours && s - half < player.s + player.length / 2 + 3.5 && s + half > player.s - player.length / 2 - 3.5) { s = player.s - player.length / 2 - this.rng.range(3.5, 7); continue; }
+      if (this.rng.next() < tune.toll.queue) {
+        const v = this.put(lane, s, type, 0);
+        if (v) v.think = 3;
+      }
+      s -= half + this.rng.range(2.6, 5.5);
+    }
+  }
+
+  /** The fastest anyone should be going here, coming up to a toll plaza. */
+  private gateLimit(s: number, dir: number): number {
+    let limit = 1e6;
+    for (const g of this.map.gates) {
+      const d = (g.s - s) * dir;
+      if (d > -7 && d < 300) limit = Math.min(limit, Math.sqrt((tune.toll.throughKmh * KMH) ** 2 + 3 * Math.max(0, d - 6)));
+    }
+    return limit;
   }
 
   step(dt: number, player: Player, horn: boolean): void {
@@ -130,6 +161,13 @@ export class Traffic {
       }
     }
 
+    for (const g of this.map.gates) { // paying at the booth
+      const d = (g.s - v.s) * v.dir - type.length / 2 + 1.5;
+      if (v.pay <= 0 || d < -2 || d > 60) continue;
+      if (d < gap) { gap = Math.max(0.5, d); leadSpeed = 0; }
+      if (d < 3.6 && v.v < 0.7) v.pay -= dt;
+    }
+
     // 2. Pick a speed: the Intelligent Driver Model, a standard formula for following traffic.
     const accel = type.tune.accel;
     const wish = v.wrecked ? 0.01 : Math.max(1, v.wish * tune.traffic.speedScale * (v.boost > 0 ? 1.35 : 1));
@@ -138,6 +176,8 @@ export class Traffic {
     const wanted = 2.5 + Math.max(0, v.v * tune.traffic.followTime * this.level.followTime + (v.v * closing) / (2 * Math.sqrt(accel * 3)));
     let a = accel * (1 - Math.pow(v.v / wish, 4) - Math.pow(wanted / Math.max(0.3, gap), 2));
     if (v.ease > 0 && v.v > v.ease) a = Math.min(a, -2.6); // slowing for a pothole
+    const limit = this.gateLimit(v.s, v.dir);
+    if (v.v > limit) a = Math.min(a, Math.max(-4.5, (limit - v.v) * 2));
     if (v.jolt > 0) { v.jolt -= dt; a = Math.min(a, -3.5); }
     a = Math.max(-maxBrake, Math.min(accel, a));
     v.braking = a < -1.2;
@@ -268,6 +308,10 @@ export class Traffic {
     const target = v.lane + side * v.dir;
     const lane = this.map.lanes[target];
     if (!lane || lane.dir !== v.dir) return false;
+    for (const g of this.map.gates) { // no changing between the kerbs
+      const d = (g.s - v.s) * v.dir;
+      if (d > -14 && d < 30 + v.v * 5) return false;
+    }
     // Trucks and rickshaws stay out of the fast lane when the road has three or more.
     const beyond = this.map.lanes[target + v.dir];
     const fastest = !beyond || beyond.dir !== v.dir;
@@ -386,8 +430,6 @@ export class Traffic {
   }
 
   private spawn(lane: number, s: number): void {
-    const v = this.pool.find((p) => !p.active);
-    if (!v) return;
     const L = this.map.lanes[lane];
     let safeSpeed = 1e6; // slow enough to brake gently behind whoever is in front
     for (const o of this.pool) {
@@ -396,7 +438,26 @@ export class Traffic {
       if (Math.abs(d) < 16) return;
       if (d > 0) safeSpeed = Math.min(safeSpeed, Math.sqrt(o.v * o.v + 2 * 2.5 * (d - 12)));
     }
-    const rank = this.laneRank(lane);
+    const type = this.pickType(this.laneRank(lane));
+    const wish = this.wishFor(type, L.speed);
+    const speed = Math.min(safeSpeed, this.gateLimit(s, L.dir), wish * tune.traffic.speedScale * 0.95);
+    // Never appear right in front of someone too fast to slow down for us
+    for (const o of this.pool) {
+      if (!o.active || (o.lane !== lane && Math.abs(o.x - L.x) > 2.8)) continue;
+      const back = (s - o.s) * L.dir;
+      const closing = o.v - speed;
+      if (back > 0 && closing > 0 && back < 16 + (closing * closing) / (2 * 2.5)) return;
+    }
+    this.put(lane, s, type, speed, wish);
+  }
+
+  private wishFor(type: number, laneSpeed: number): number {
+    const { tune: t } = VEHICLE_TYPES[type];
+    const wish = this.rng.range(t.minKmh, t.maxKmh) * KMH * laneSpeed;
+    return this.level.speedSpread > 0 ? wish * (1 + this.rng.range(-1, 1) * this.level.speedSpread) : wish;
+  }
+
+  private pickType(rank: number): number {
     let total = 0;
     for (let i = 0; i < VEHICLE_TYPES.length; i++) total += this.weight(i, rank);
     let pick = this.rng.next() * total;
@@ -408,17 +469,13 @@ export class Traffic {
       pick -= w;
       if (pick <= 0) break;
     }
-    const spec = VEHICLE_TYPES[type];
-    let wish = this.rng.range(spec.tune.minKmh, spec.tune.maxKmh) * KMH * L.speed;
-    if (this.level.speedSpread > 0) wish *= 1 + this.rng.range(-1, 1) * this.level.speedSpread;
-    const speed = Math.min(safeSpeed, wish * tune.traffic.speedScale * 0.95);
-    // Never appear right in front of someone too fast to slow down for us
-    for (const o of this.pool) {
-      if (!o.active || (o.lane !== lane && Math.abs(o.x - L.x) > 2.8)) continue;
-      const back = (s - o.s) * L.dir;
-      const closing = o.v - speed;
-      if (back > 0 && closing > 0 && back < 16 + (closing * closing) / (2 * 2.5)) return;
-    }
+    return type;
+  }
+
+  private put(lane: number, s: number, type: number, speed: number, wish = this.wishFor(type, this.map.lanes[lane].speed)): Vehicle | undefined {
+    const v = this.pool.find((p) => !p.active);
+    if (!v) return;
+    const L = this.map.lanes[lane];
     v.active = true;
     v.type = type;
     v.color = this.rng.next();
@@ -435,6 +492,9 @@ export class Traffic {
     v.think = this.rng.range(0.5, 2);
     v.timer = v.boost = 0;
     v.braking = v.flash = v.wrecked = v.heardHorn = false;
+    const cash = this.map.gates.some((g) => g.cash && (g.s - s) * L.dir > 0);
+    v.pay = cash && this.rng.next() < tune.toll.cash ? this.rng.range(tune.toll.payMin, tune.toll.payMax) : 0;
+    return v;
   }
 
   private weight(type: number, rank: number): number {

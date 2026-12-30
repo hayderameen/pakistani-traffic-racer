@@ -1,5 +1,6 @@
 import { roadTuning } from '../config';
-import { M2_LENGTH, m2Bend, m2Hill } from './m2';
+import { gtHill, GT_TOLL } from './gt';
+import { M2_LENGTH, m2Bend, m2Hill, TOLLS } from './m2';
 import type { VehicleId } from './vehicleTypes';
 
 export interface Lane {
@@ -30,10 +31,12 @@ export interface RoadMap {
   length?: number;
   /** the road's own shape, instead of the gentle repeating one */
   shape?: { bend(s: number): number; hill(s: number): number };
-  look: {
-    skyTop: number; horizon: number; ground: number; groundFar: number; hills: number;
-    trees: 'eucalyptus' | 'shisham'; houses: boolean; hillHeight: number;
-  };
+  /** toll plazas. The run starts in the queue for the first one. */
+  gates: Gate[];
+}
+export interface Gate {
+  s: number; // where the booths are
+  cash: boolean; // some drivers stop to pay; otherwise everybody has an M-Tag
 }
 
 export const LANE_WIDTH = 3.6;
@@ -55,10 +58,7 @@ export const MAPS: RoadMap[] = [
     minX: -7.4, maxX: 5.4, roadLeft: -8.8, roadRight: 23.2, medianX: 7.2,
     traffic: roadTuning.motorway.mix, potholesPerKm: roadTuning.motorway.potholesPerKm,
     bend: 1 / roadTuning.motorway.bendRadius, hill: 1 / roadTuning.motorway.hillRadius,
-    look: {
-      skyTop: 0x4f93d2, horizon: 0xd9e4e6, ground: 0x93a158, groundFar: 0xa9ad72, hills: 0x9aa8a8,
-      trees: 'eucalyptus', houses: false, hillHeight: 70,
-    },
+    gates: TOLLS.map((s, i) => ({ s, cash: i === 0 })),
   },
   {
     id: 'gt-road',
@@ -73,10 +73,7 @@ export const MAPS: RoadMap[] = [
     minX: -8.2, maxX: 8.2, roadLeft: -9.6, roadRight: 9.6, medianX: null,
     traffic: roadTuning.gtRoad.mix, potholesPerKm: roadTuning.gtRoad.potholesPerKm,
     bend: 1 / roadTuning.gtRoad.bendRadius, hill: 1 / roadTuning.gtRoad.hillRadius,
-    look: {
-      skyTop: 0x6fa3cc, horizon: 0xe8dcc3, ground: 0xa89765, groundFar: 0xbfae80, hills: 0xc9bfa9,
-      trees: 'shisham', houses: true, hillHeight: 14,
-    },
+    gates: [{ s: GT_TOLL, cash: true }],
   },
 ];
 
@@ -87,8 +84,5 @@ export function bendAt(map: RoadMap, s: number): number {
   return map.bend * fadeIn * Math.sin(s / 410) * Math.sin(s / 1130 + 0.9);
 }
 export function hillAt(map: RoadMap, s: number): number {
-  if (map.shape) return map.shape.hill(s);
-  const fadeIn = Math.min(1, Math.max(0, (s - 200) / 600));
-  const h = Math.sin(s / 530 + 1) * Math.cos(s / 900);
-  return map.hill * fadeIn * (h > 0 ? h : h * 0.45); // crests stay gentle so you can always see ahead
+  return map.shape ? map.shape.hill(s) : map.hill * gtHill(s);
 }

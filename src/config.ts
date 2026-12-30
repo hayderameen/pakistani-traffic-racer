@@ -11,7 +11,7 @@
 export const tune = {
   /** DRIVING: shared by all cars. Each car's own numbers are in `cars` further down. */
   driving: {
-    startKmh: 60, // speed when a run begins
+    startKmh: 0, // speed when a run begins; 0 = standing in the queue at the toll plaza
     coastDrag: 1.6, // slowing down when no pedal is pressed
     curvePull: 0.25, // how much bends push you outwards; 0 = not at all
   },
@@ -86,8 +86,37 @@ export const tune = {
     oncomingBonus: 2, // points multiplier for passing oncoming traffic
     comboWindow: 3.5, // seconds to get the next near miss
     maxCombo: 10,
-    crashKmh: 28, // hitting something this much slower than you ends the run
+    crashKmh: 28, // hitting something this much slower than you is a crash; less is only a nudge
     sideSwipeSpeedLoss: 0.1, // 0.1 = lose 10% of your speed
+  },
+
+  /** AFTER A CRASH: you come back as an untouchable "ghost" for a moment. The run does not end. */
+  respawn: {
+    enabled: 1, // 0 = a crash ends the run (for a future "one life" mode)
+    waitAfterCrash: 1.6, // seconds you watch the crash
+    waitAfterRoll: 2.8, // ...and a rollover, which takes longer to come to rest
+    untouchable: 3, // seconds nothing can hit you
+    kmh: 60, // speed you come back at
+    blinksPerSecond: 3, // how quickly your car flickers meanwhile
+  },
+
+  /** TOLL PLAZAS */
+  toll: {
+    queue: 0.7, // how full the queue is at the start; 0 = empty, 1 = packed
+    cash: 0.45, // share of drivers who stop to pay cash; the others have an M-Tag
+    payMin: 0.8, // seconds a cash driver takes
+    payMax: 2.6,
+    throughKmh: 24, // how fast traffic rolls through the booths
+    islandWidth: 0.6, // metres of kerb between two lanes
+  },
+
+  /** MAP AND DASHBOARD on the screen */
+  hud: {
+    map: 1, // 0 = no map
+    mapSize: 250, // pixels
+    mapAhead: 520, // metres of road shown in front of you
+    dashboard: 1, // 0 = no dashboard
+    dashboardSize: 470, // pixels wide at most
   },
 
   /** SOUND, 0 to 1 */
@@ -295,7 +324,8 @@ export const roadTuning = {
 export const m2 = {
   lengthKm: 10, // 5 minutes at a steady 120 km/h: 120 / 60 * 5 = 10
   plainsBendRadius: 1500, // sharpest bend in Punjab, metres
-  saltRangeBendRadius: 800, // sharpest bend in the Salt Range
+  saltRangeBends: 1, // how tight the Salt Range and the curved way out of the toll plaza are; 0 = straight, 1.2 = tighter
+  saltRangeClimb: 1, // how steep it climbs to Kallar Kahar
   hillRadius: 5200, // smaller = steeper crests
   arriveBonus: 5000, // points for reaching Islamabad
 };
@@ -377,6 +407,50 @@ export const plates = {
     landCruiser200: { rear: [0.93, 2.414, 0], front: [0.67, 2.48, 0] },
     landCruiser300: { rear: [0.93, 2.428, 4], front: [0.7, 2.485, 0] },
   } satisfies Record<keyof typeof cars, { rear: [number, number, number]; front: [number, number, number] }>,
+};
+
+/**
+ * DASHBOARDS, one per car, modelled on photos of the real ones (how sure each one is: see README.md)
+ *  layout   : twin     = two round dials with a small screen between them
+ *             triple   = big speedometer in the middle, a smaller dial either side
+ *             single   = one speedometer and an LCD, as in small cars
+ *             arc      = a screen: the number inside a sweeping rev counter
+ *             screen   = a wide screen with two drawn dials
+ *             brackets = a screen with two big numbers between curved bars
+ *             crescent = a screen with one big number over a glowing curve
+ *  speedMax, speedStep : top of the speedometer and the gap between its numbers, km/h
+ *  rpmMax, redFrom     : rev counter, in thousands
+ *  speedLeft : the speedometer is on the left
+ *  face, ink, ring, needle, glow : colours of the dial, numbers, rim, needles, and the little screen's writing
+ */
+export interface Dashboard {
+  layout: 'twin' | 'triple' | 'single' | 'arc' | 'screen' | 'brackets' | 'crescent';
+  speedMax: number; speedStep: number; rpmMax: number; redFrom: number;
+  speedLeft?: boolean; digitalRevs?: boolean;
+  face: string; ink: string; ring: string; needle: string; glow: string;
+}
+export const dashboards: Record<keyof typeof cars, Dashboard> = {
+  alto: { layout: 'single', speedMax: 140, speedStep: 20, rpmMax: 8, redFrom: 7, face: '#14171a', ink: '#f4f4f0', ring: '#c9d2d6', needle: '#ff5a1f', glow: '#ffb03a' },
+  swift: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0c0c0e', ink: '#f6f6f4', ring: '#c4202c', needle: '#ff3b26', glow: '#ffffff' },
+  corolla: { layout: 'twin', speedMax: 240, speedStep: 20, rpmMax: 8, redFrom: 6.4, face: '#0c1016', ink: '#f2f6fa', ring: '#3f8fe0', needle: '#f2f6fa', glow: '#9fd0ff' },
+  civicX: { layout: 'arc', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#060b14', ink: '#eaf4ff', ring: '#2f8fff', needle: '#5fc4ff', glow: '#bfe4ff' },
+  civic11: { layout: 'twin', digitalRevs: true, speedMax: 260, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0a0b0d', ink: '#f4f4f4', ring: '#8d949b', needle: '#ff4a22', glow: '#ff7a3a' },
+  markX: { layout: 'twin', speedLeft: true, speedMax: 180, speedStep: 20, rpmMax: 8, redFrom: 6.6, face: '#0d0f12', ink: '#f7f7f3', ring: '#aeb6bd', needle: '#ff4f1c', glow: '#6fb6ff' },
+  sonata: { layout: 'twin', speedMax: 260, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0b0d11', ink: '#f2f4f7', ring: '#93a0ad', needle: '#f0f4f8', glow: '#a9d2ff' },
+  sonataNLine: { layout: 'screen', speedLeft: true, speedMax: 260, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#08080b', ink: '#f6f4f4', ring: '#e2222e', needle: '#ff3a3a', glow: '#ff6a5a' },
+  tucson: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0c0e11', ink: '#ffffff', ring: '#b8c0c6', needle: '#ff3b30', glow: '#bfe0ff' },
+  sportageOld: { layout: 'triple', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0d0d10', ink: '#f6f2f0', ring: '#a9aeb3', needle: '#ff3324', glow: '#ff4a3a' },
+  sportage: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0a0c10', ink: '#f7f9fb', ring: '#6c7680', needle: '#ff4a30', glow: '#cfe6ff' },
+  sportageHev: { layout: 'brackets', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6, face: '#070b11', ink: '#f4f8fb', ring: '#35c6e0', needle: '#f4f8fb', glow: '#7fe6f6' },
+  havalH6: { layout: 'crescent', speedMax: 220, speedStep: 20, rpmMax: 7, redFrom: 6, face: '#050a16', ink: '#f2f8ff', ring: '#2a7bff', needle: '#6fb4ff', glow: '#7fc0ff' },
+  havalGT: { layout: 'crescent', speedMax: 240, speedStep: 20, rpmMax: 7, redFrom: 6, face: '#0d0708', ink: '#fff6f2', ring: '#ff5226', needle: '#ff9a6a', glow: '#ffab7f' },
+  city: { layout: 'triple', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.6, face: '#0b0f16', ink: '#f2f7ff', ring: '#3d8df0', needle: '#ff4632', glow: '#8fc8ff' },
+  c63: { layout: 'triple', speedLeft: true, speedMax: 320, speedStep: 20, rpmMax: 8, redFrom: 7.2, face: '#101113', ink: '#f5f5f2', ring: '#c4c9cd', needle: '#ff3a1e', glow: '#ffffff' },
+  audiA6: { layout: 'twin', speedMax: 300, speedStep: 20, rpmMax: 8, redFrom: 6.4, face: '#0a0a0c', ink: '#f5f5f5', ring: '#a5abb0', needle: '#e8101c', glow: '#ffffff' },
+  fortuner: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 6, redFrom: 4.4, face: '#0a0e14', ink: '#f2f7fc', ring: '#3aa0e8', needle: '#f4f8fc', glow: '#8fd0ff' },
+  prado: { layout: 'screen', speedMax: 240, speedStep: 20, rpmMax: 7, redFrom: 5.8, face: '#050a14', ink: '#f0f6ff', ring: '#2f86e8', needle: '#8fc8ff', glow: '#a9d6ff' },
+  landCruiser200: { layout: 'twin', speedMax: 260, speedStep: 20, rpmMax: 8, redFrom: 5.6, face: '#0e0f11', ink: '#f8f6ee', ring: '#b8b09a', needle: '#ff5a2a', glow: '#ffe2a8' },
+  landCruiser300: { layout: 'twin', speedMax: 280, speedStep: 20, rpmMax: 8, redFrom: 5.6, face: '#0b0c0f', ink: '#f5f7fa', ring: '#9aa4ae', needle: '#f5f7fa', glow: '#bcdcff' },
 };
 
 /**

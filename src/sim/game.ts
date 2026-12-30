@@ -18,6 +18,16 @@ export interface GameEvents {
   pothole?(force: number, side: number, drop: number): void;
   crash?(rolled: boolean): void;
   arrive?(): void;
+  /** back on the road, untouchable for a moment */
+  respawn?(seconds: number): void;
+  /** drove through a toll plaza */
+  toll?(index: number): void;
+}
+
+/** What different game modes may change. */
+export interface GameRules {
+  /** true = a crash costs time, not the run */
+  respawn: boolean;
 }
 
 /**
@@ -35,13 +45,18 @@ export class Game {
   nearMisses = 0;
   crashed = false;
   crashSpin = 0;
-  rolled = false; // ended by rolling over
+  rolled = false; // this crash is a rollover
+  crashes = 0;
+  ghost = 0; // seconds left of being untouchable
+  private wait = 0; // seconds until you are put back on the road
+  readonly rules: GameRules;
   time = 0;
   arrived = false; // reached the end of the road; the car now rolls to a stop by itself
   private bumpCooldown = 0;
   private knock = { force: 0, drop: 0, side: 0 };
 
-  constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel) {
+  constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel, rules: Partial<GameRules> = {}) {
+    this.rules = { respawn: tune.respawn.enabled > 0, ...rules };
     this.player = new Player(car);
     this.potholes = new Potholes(map, seed, level);
     this.traffic = new Traffic(map, new Rng(seed), level, this.potholes);
@@ -53,11 +68,14 @@ export class Game {
   step(controls: Controls): void {
     const dt = STEP;
     this.time += dt;
-    this.player.step(dt, this.arrived ? COAST : controls, this.map, this.crashed);
+    this.player.step(dt, this.arrived ? COAST : controls, this.map, this.crashed, this.ghost > 0);
     this.player.bumps(dt, this.potholes, this.knock);
     if (this.knock.drop > 0.004 && !this.crashed) this.events.pothole?.(this.knock.force, this.knock.side, this.knock.drop);
     this.traffic.step(dt, this.player, controls.horn && !this.crashed);
+    if (this.crashed && this.rules.respawn && (this.wait -= dt) <= 0) this.respawn();
     if (this.crashed || this.arrived) return;
+    if (this.ghost > 0) this.fade(dt);
+    this.map.gates.forEach((g, i) => { if (this.player.s >= g.s && this.player.prevS < g.s) this.events.toll?.(i); });
     if (this.map.length && this.player.s >= this.map.length) {
       this.arrived = true;
       this.score += m2.arriveBonus;
@@ -65,18 +83,58 @@ export class Game {
       return;
     }
     if (this.player.tip >= 1) {
-      this.crashed = this.rolled = true;
-      this.combo = 0;
-      this.events.crash?.(true);
+      this.rolled = true;
+      this.crash();
       return;
     }
 
     this.comboTimer -= dt;
     if (this.comboTimer <= 0) this.combo = 0;
     this.bumpCooldown -= dt;
-    this.contacts();
+    if (this.ghost <= 0) this.contacts();
     const kmh = this.player.v / KMH;
     if (kmh > 50) this.score += this.player.v * dt * (kmh / 100); // faster = more per metre
+  }
+
+  /** Should the toll barrier across the lane at x be up? Yes, while anybody who has paid is at it. */
+  gateOpen(x: number, s: number): boolean {
+    const p = this.player;
+    if (Math.abs(p.x - x) < 1.8 && s - p.s < 13 && s - p.s > -7) return true;
+    return this.traffic.pool.some((v) => {
+      const d = (s - v.s) * v.dir - VEHICLE_TYPES[v.type].length / 2;
+      return v.active && v.pay <= 0 && Math.abs(v.x - x) < 1.8 && d < 9 && d > -VEHICLE_TYPES[v.type].length - 3;
+    });
+  }
+
+  private crash(): void {
+    this.crashed = true;
+    this.crashes++;
+    this.combo = 0;
+    this.wait = this.rolled ? tune.respawn.waitAfterRoll : tune.respawn.waitAfterCrash;
+    this.events.crash?.(this.rolled);
+  }
+
+  /** Puts you back in the nearest lane going your way. Nothing can touch you for a few seconds. */
+  respawn(seconds = tune.respawn.untouchable): void {
+    const p = this.player;
+    const own = this.map.lanes.filter((l) => l.dir === 1);
+    const lane = own.reduce((a, b) => (Math.abs(b.x - p.x) < Math.abs(a.x - p.x) ? b : a));
+    p.recover(lane.x, tune.respawn.kmh * KMH);
+    this.crashed = this.rolled = false;
+    this.crashSpin = 0;
+    this.ghost = seconds;
+    this.events.respawn?.(seconds);
+  }
+
+  /** Counts the untouchable time down, but never ends it while you are inside another vehicle. */
+  private fade(dt: number): void {
+    this.ghost -= dt;
+    if (this.ghost > 0) return;
+    const p = this.player;
+    const inside = this.traffic.pool.some((v) => v.active
+      && Math.abs(v.x - p.x) < (VEHICLE_TYPES[v.type].width + p.width) / 2 + 0.1
+      && Math.abs(v.s - p.s) < (VEHICLE_TYPES[v.type].length + p.length) / 2 + 0.5);
+    this.ghost = inside ? 0.05 : 0;
   }
 
   private contacts(): void {
@@ -128,15 +186,13 @@ export class Game {
       v.s -= overL;
       this.bump();
     } else if (closing > tune.scoring.crashKmh * KMH) {
-      this.crashed = true;
       this.crashSpin = -side;
-      this.combo = 0;
       p.s -= overL;
       p.v *= 0.4;
       p.vx = -side * 3;
       v.wrecked = true;
       v.v = v.dir === 1 ? v.v + closing * 0.3 : v.v * 0.2;
-      this.events.crash?.(false);
+      this.crash();
     } else {
       p.s -= overL; // gentle nudge from behind
       p.v = Math.max(0, v.v * v.dir - 1);

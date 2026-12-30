@@ -5,6 +5,7 @@ export interface Stats { fps: number; drawCalls: number; triangles: number; vehi
 
 const NAMES: Record<string, string> = {
   driving: 'Driving (all cars)', rollover: 'Body roll and rolling over', camera: 'Camera', traffic: 'Traffic', scoring: 'Scoring and crashes', sound: 'Sound',
+  potholes: 'Potholes', respawn: 'After a crash', toll: 'Toll plazas', hud: 'Map and dashboard',
 };
 
 /** Live sliders for every number in config.ts. Built from the config itself, so new values appear by themselves. */

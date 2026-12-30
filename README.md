@@ -134,13 +134,54 @@ The order is real, the distances are approximate, and the monuments stand much c
 | What you want | What to change in `src/config.ts` |
 |---|---|
 | A longer or shorter drive | `m2.lengthKm` |
-| Sharper or gentler bends in the hills | `m2.saltRangeBendRadius` (smaller = sharper) |
-| Steeper hills | `m2.hillRadius` (smaller = steeper) |
+| Sharper or gentler bends in the hills, and out of the toll plaza | `m2.saltRangeBends` (1 = like the map, 0 = straight; above about 1.2 the land starts to fold) |
+| A steeper climb to Kallar Kahar | `m2.saltRangeClimb` |
+| Steeper hills elsewhere | `m2.hillRadius` (smaller = steeper) |
 | A smoother game on a slow phone | in `graphics`: `reflections`, `shadows`, then `grass` and `trees` |
 | Clearer or hazier air | `graphics.haze` |
 
 If the game runs slowly it turns these off by itself, one at a time. Places and their positions are in `src/sim/m2.ts`,
-and the buildings are in `src/render/m2/landmarks.ts`. GT Road still has the older, simpler look.
+and the buildings are in `src/render/m2/landmarks.ts`.
+
+The Kallar Kahar stretch follows the order of the real bends on the map: tight right-left loops up the hillside, the bridge on tall piers,
+then along the lake's east shore, with the town across the water, Takht-e-Babri, the boats, the shrine on the hill and the peacocks.
+
+## GT Road
+
+It runs north from the Jhelum toll plaza through Jhelum, Dina, Sohawa, Gujar Khan, Mandra, Rawat, Rawalpindi, Taxila, Hassan Abdal, Attock,
+Nowshera and Peshawar, one town every 1.5 km, then starts again: it has no end. Between towns come petrol pumps, truck dhabas, marriage halls,
+brick kilns and some real sights (Rohtas Fort, Rawat Fort, the Margalla Pass obelisk, Taxila's ruins). Towns are in `src/sim/gt.ts`, buildings in
+`src/render/gt/landmarks.ts`. Shop and company names are made up.
+
+## The start, crashes and coming back
+
+Every run starts standing still in the queue at a toll plaza. Who is waiting there is random. Cash drivers stop to pay, M-Tag drivers roll through.
+A crash does not end the run: you come back as an untouchable car for 3 seconds. **End run** on the pause screen saves your score.
+Other game modes can turn this off: `new Game(..., { respawn: false })`.
+
+| What you want | What to change in `src/config.ts` |
+|---|---|
+| Longer or shorter untouchable time, or crashes that end the run | `tune.respawn` |
+| A fuller or emptier queue, slower cash lanes | `tune.toll` |
+
+## Map, dashboards and odometers
+
+The map (bottom left) shows the road's true shape ahead. Each car has its own dashboard (bottom right), and its total distance is kept
+in this browser's database, so it is still there next time. Clearing the browser's site data clears it.
+
+Dashboards are drawn after photos of the real ones, simplified. The standard Sonata is general knowledge, and the two Land Cruisers were only
+seen in small pictures. The real Alto has no rev counter, so a small bar in its LCD stands in for one. Fuel and temperature needles are only for show.
+Colours, layouts and scales are under `dashboards` in `src/config.ts`; sizes are in `tune.hud`.
+
+## Size and speed
+
+Measured on an Apple M1 (8 GB) at 1637 x 1297: about 11 to 13 ms to draw a frame, so 60 frames a second. 440,000 to 580,000 triangles, 115 to 170 draw calls.
+
+| | |
+|---|---|
+| Whole built game (`npm run build`) | 28 MB |
+| Downloaded before you can play | about 6.5 MB, including one car |
+| Each further car you look at | 0.8 to 1.5 MB |
 
 ## Potholes
 
@@ -173,7 +214,7 @@ Everything about them is under `plates` in `src/config.ts`:
 ## Roadmap
 
 1. Driving feel and traffic behaviour (done)
-2. Vehicle models (done), then sounds and scenery
+2. Vehicle models, sounds and scenery (done)
 3. Garage, coins, upgrades and more modes
 4. More roads
 5. Android app (Capacitor) and Play Store release

@@ -70,7 +70,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
 .swatches { display: flex; gap: 10px; }
 .swatches button { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff6; }
 .swatches button[aria-pressed=true] { border-color: #ffd23c; box-shadow: 0 0 0 2px #ffd23c; }
-#change-car { padding: 10px 24px; background: #0005; border-radius: 6px; }
+#change-car, #end-run { padding: 10px 24px; background: #0005; border-radius: 6px; }
 @media (max-width: 620px) { #menu.garage { grid-template: "title" auto "." 1fr "car" auto "roads" auto "credits" auto / 100%;
     background: linear-gradient(#0a1f18cc, #0a1f1800 22%, #0a1f1800 38%, #0a1f18f2 52%); }
   .garage #help { display: none; }
@@ -84,7 +84,7 @@ button { font: inherit; color: inherit; border: 0; cursor: pointer; touch-action
   .plate-styles, #plate .done { grid-column: 1 / -1; }
   .picker h2 { font-size: 20px; } .picker button { width: 40px; height: 40px; } .swatches button { width: 28px; height: 28px; } #maps small { font-size: 13px; line-height: 1.2; } }
 @media (max-height: 480px) { #menu:not(.garage) { display: grid; grid-template-columns: 1fr 1fr; align-content: center; gap: 10px 14px; padding: 10px 20px; }
-  #menu:not(.garage) > * { grid-column: 1 / -1; } #menu:not(.garage) #resume { grid-column: 1; justify-self: end; } #menu:not(.garage) #change-car { grid-column: 2; justify-self: start; }
+  #menu:not(.garage) > * { grid-column: 1 / -1; } #menu:not(.garage) #resume { grid-column: 1; justify-self: end; } #menu:not(.garage) #change-car { grid-column: 2; justify-self: start; } #menu:not(.garage) #end-run { grid-column: 1 / -1; justify-self: center; }
   #menu:not(.garage) #help, #menu:not(.garage) #maps > button small { display: none; } #menu:not(.garage) .levels { max-width: 552px; } #menu:not(.garage) #credits-open { justify-self: center; } }
 #credits-open { background: none; text-decoration: underline; font-size: 15px; padding: 8px 12px; }
 #credits { margin: auto; max-width: 440px; padding: 24px; border: 0; border-radius: 6px; background: #0f3d2c; color: #fff; }
@@ -105,7 +105,7 @@ kbd { font: inherit; padding: 0 6px; border: 1px solid #fff8; border-radius: 3px
 #touch [data-key=brake] { right: calc(max(18px, env(safe-area-inset-right)) + 100px); }
 #touch [data-key=horn] { right: calc(max(18px, env(safe-area-inset-right)) + 12px); bottom: 150px; width: 60px; height: 60px; font-size: 14px; }
 #pause { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); width: 44px; height: 44px; border-radius: 50%; background: #0005; }
-#hud.tuning .right { right: 330px; }
+#hud.tuning #dash { right: 330px; }
 .lil-gui { --width: 300px; user-select: none; touch-action: auto; }
 
 /* Lahore to Islamabad progress */
@@ -113,9 +113,26 @@ kbd { font: inherit; padding: 0 6px; border: 1px solid #fff8; border-radius: 3px
 #route[hidden] { display: none; }
 #route .line { position: relative; height: 4px; border-radius: 2px; background: #ffffff80; box-shadow: 0 0 3px #0008; }
 #here { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #f4c430; box-shadow: 0 0 0 2px #1b1b1b; }
-#next { grid-column: 1 / -1; text-align: center; font-weight: 600; }
 #pop span[lang='ur'] { display: block; font-family: 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', 'Geeza Pro', sans-serif; line-height: 1.9; }
 @media (max-width: 640px) { #route { top: 64px; width: 88vw; } }
 
 /* The edges of trees are partly see-through; black behind them keeps their colour true */
 #view { background: #000; }
+
+/* Map bottom left, dashboard bottom right */
+#map { position: absolute; left: max(16px, env(safe-area-inset-left)); bottom: max(16px, env(safe-area-inset-bottom)); border-radius: 14px; box-shadow: 0 2px 12px #0007; }
+#dash { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); filter: drop-shadow(0 3px 8px #0009); }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#pop.long { animation-duration: 3s; }
+/* Thumbs need the bottom corners on a phone, so both go to the top */
+.thumbs #map, .thumbs #dash { bottom: auto; top: max(12px, env(safe-area-inset-top)); }
+.thumbs #map { left: calc(max(20px, env(safe-area-inset-left)) + 92px); }
+@media (max-width: 640px) {
+  .thumbs #map, .thumbs #dash { top: calc(max(14px, env(safe-area-inset-top)) + 108px); }
+  .thumbs #map { left: 16px; }
+
+  #touch button { width: 74px; height: 74px; }
+  #touch [data-key=right] { left: calc(max(18px, env(safe-area-inset-left)) + 82px); }
+  #touch [data-key=brake] { right: calc(max(18px, env(safe-area-inset-right)) + 82px); }
+}
+.thumbs #route { display: none; }

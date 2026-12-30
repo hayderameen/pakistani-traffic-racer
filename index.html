@@ -10,8 +10,10 @@
   <canvas id="view"></canvas>
   <div id="hud" hidden>
     <div class="stat left"><b id="score">0</b><span>score</span><i id="distance">0.0 km</i></div>
-    <div class="stat right"><b id="speed">0</b><span>km/h</span></div>
-    <div id="route" hidden><span>Lahore</span><div class="line"><i id="here"></i></div><span>Islamabad</span><b id="next"></b></div>
+    <canvas id="map" aria-hidden="true"></canvas>
+    <canvas id="dash" aria-hidden="true"></canvas>
+    <span id="speed" class="spoken"></span>
+    <div id="route" hidden><span>Lahore</span><div class="line"><i id="here"></i></div><span>Islamabad</span></div>
     <div id="pop" aria-live="polite"></div>
   </div>
   <div id="touch" hidden>
@@ -28,6 +30,7 @@
     <section id="garage" aria-label="Choose your car" hidden></section>
     <div id="maps" hidden></div>
     <button id="resume" hidden>Resume</button>
+    <button id="end-run" hidden>End run</button>
     <button id="change-car" hidden>Change car</button>
     <p id="help">Arrow keys or WASD to drive. <kbd>H</kbd> horn, <kbd>C</kbd> camera, <kbd>P</kbd> pause, <kbd>R</kbd> restart, <kbd>M</kbd> mute, <kbd>T</kbd> tuning.</p>
     <button id="credits-open">Credits</button>

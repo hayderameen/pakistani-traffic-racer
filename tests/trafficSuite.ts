@@ -60,6 +60,8 @@ export function roadSuite(map: RoadMap, level: TrafficLevelId = 'normal') {
       let walls = 0, samples = 0;
       for (let seed = 1; seed <= 4; seed++) {
         const g = new Game(map, CARS[3], seed, undefined, trafficLevels[level]);
+        g.player.s = g.player.prevS = 400; // the queue at the toll plaza is meant to be a wall
+        g.traffic.reset(g.player);
         let n = 0;
         cruise(g, 240, 150, () => {
           if (n++ % 30) return;

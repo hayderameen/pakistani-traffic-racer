@@ -95,6 +95,18 @@ export class Sound {
     this.horn.gain.setTargetAtTime(live && horn ? s.horn * 0.25 : 0, now, 0.01);
   }
 
+  /** The M-Tag reader at a toll booth */
+  beep(): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'square'; osc.frequency.value = 1750;
+    gain.gain.setValueAtTime(0, now);
+    for (const t of [0, 0.13]) { gain.gain.setValueAtTime(0.035, now + t); gain.gain.setValueAtTime(0, now + t + 0.08); }
+    osc.connect(gain).connect(this.out);
+    osc.start(now); osc.stop(now + 0.3);
+  }
   whoosh(): void { this.burst(900, 0.35, 0.7); }
   /** A wheel dropping into a hole: a tap if you glide over, a bang and rattle if you don't. */
   pothole(force: number): void {

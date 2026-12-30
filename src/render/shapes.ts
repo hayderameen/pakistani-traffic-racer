@@ -159,3 +159,44 @@ export function compact(g: BufferGeometry): BufferGeometry {
   g.setAttribute('color', new BufferAttribute(color, 4, true));
   return g;
 }
+
+const simple = new WeakMap<BufferGeometry, BufferGeometry>();
+/**
+ * A much lighter copy of a model for far away: all corners inside the same small cube (`cell` metres)
+ * are pulled together, and every triangle that shrinks to nothing is left out. Kept, so it is only made once.
+ */
+export function coarse(g: BufferGeometry, cell: number): BufferGeometry {
+  const made = simple.get(g);
+  if (made) return made;
+  const { position: p, normal: n, color: c } = g.attributes;
+  const spots = new Map<string, { x: number; y: number; z: number; n: number }>();
+  const spotOf: { x: number; y: number; z: number; n: number }[] = [];
+  const corners = new Map<string, number>();
+  const cornerOf: number[] = [];
+  const pick: number[] = []; // one original corner for each new one
+  for (let i = 0; i < p.count; i++) {
+    const [x, y, z] = [p.getX(i), p.getY(i), p.getZ(i)];
+    const at = `${Math.round(x / cell)},${Math.round(y / cell)},${Math.round(z / cell)}`;
+    let spot = spots.get(at);
+    if (!spot) spots.set(at, (spot = { x: 0, y: 0, z: 0, n: 0 }));
+    spot.x += x; spot.y += y; spot.z += z; spot.n++;
+    const [nx, ny, nz] = [n.getX(i), n.getY(i), n.getZ(i)];
+    const key = `${at}|${Math.round(nx)},${Math.round(ny)},${Math.round(nz)}|${[c.getX(i), c.getY(i), c.getZ(i), c.getW(i)].map((v) => Math.round(v * 6)).join()}`;
+    let k = corners.get(key);
+    if (k === undefined) { corners.set(key, (k = pick.length)); pick.push(i); spotOf.push(spot); }
+    cornerOf.push(k);
+  }
+  const index: number[] = [];
+  const total = g.index ? g.index.count : p.count;
+  for (let i = 0; i < total; i += 3) {
+    const [a, b, d] = [0, 1, 2].map((o) => cornerOf[g.index ? g.index.getX(i + o) : i + o]);
+    if (spotOf[a] !== spotOf[b] && spotOf[b] !== spotOf[d] && spotOf[a] !== spotOf[d]) index.push(a, b, d);
+  }
+  const out = new BufferGeometry();
+  out.setAttribute('position', new BufferAttribute(new Float32Array(spotOf.flatMap((s) => [s.x / s.n, s.y / s.n, s.z / s.n])), 3));
+  out.setAttribute('normal', new BufferAttribute(new Float32Array(pick.flatMap((i) => [n.getX(i), n.getY(i), n.getZ(i)])), 3));
+  out.setAttribute('color', new BufferAttribute(new Uint8Array(pick.flatMap((i) => [c.getX(i), c.getY(i), c.getZ(i), c.getW(i)].map((v) => Math.round(v * 255)))), 4, true));
+  out.setIndex(index);
+  simple.set(g, out);
+  return out;
+}

@@ -16,7 +16,7 @@ export class Garage {
   private facts = document.createElement('p');
   private fills: HTMLElement[] = [];
 
-  constructor(private root: HTMLElement, car: CarType, colours: string[], private onCar: (c: CarType) => void, onColour: (c: string) => void) {
+  constructor(private root: HTMLElement, car: CarType, colours: string[], private onCar: (c: CarType) => void, onColour: (c: string) => void, private odometer: (id: string) => number) {
     this.index = CARS.indexOf(car);
     const picker = document.createElement('div');
     picker.className = 'picker';
@@ -74,7 +74,7 @@ export class Garage {
   private draw(): void {
     const c = CARS[this.index];
     this.name.textContent = c.tune.name;
-    this.facts.textContent = `${c.tune.topSpeedKmh} km/h, 0 to 100 in ${c.tune.zeroTo100} s`;
+    this.facts.textContent = `${c.tune.topSpeedKmh} km/h, 0 to 100 in ${c.tune.zeroTo100} s, driven ${(this.odometer(c.id) / 1000).toFixed(1)} km`;
     BARS.forEach(([, value], i) => { this.fills[i].style.width = `${Math.round(Math.min(1, Math.max(0.05, value(c))) * 100)}%`; });
   }
 }

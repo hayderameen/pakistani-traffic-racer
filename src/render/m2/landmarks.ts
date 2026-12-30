@@ -1,15 +1,17 @@
 import { type BufferGeometry, Float32BufferAttribute, type MeshStandardMaterial, type Object3D, PlaneGeometry } from 'three';
 import { BufferGeometry as Geometry } from 'three';
-import { at, type Place, place, PLACES, realKm, RIVERS } from '../../sim/m2';
+import { at, type Place, place, PLACES, realKm, RIVERS, VIADUCT } from '../../sim/m2';
+import { palm } from '../props';
+import { LAMPS, tollPlaza } from '../toll';
 import { bar, box, cylinder } from '../shapes';
-import { ball, drum, Kit, lathe, onion, type Palette } from './kit';
-import { hash, height, LAKE, LEFT as L, RIGHT as R } from './land';
+import { ball, drum, Kit, type Tile, lathe, onion, type Palette } from './kit';
+import { hash, height, LAKE, LEFT as L, PLAZAS, RIGHT as R } from './land';
 import { pictureOf } from './materials';
 
 const GREEN = 0x0b5a3a;
-const CONCRETE = 0xb4afa4;
-const PALE = 0xe6e1d4;
-const STEEL = 0x9aa1a6;
+export const CONCRETE = 0xb4afa4;
+export const PALE = 0xe6e1d4;
+export const STEEL = 0x9aa1a6;
 const MIDDLE = 7.2;
 
 /** Something built once by the road. It only exists while you are near it. */
@@ -22,15 +24,15 @@ export interface Landmark {
 
 // ---- signs ------------------------------------------------------------------
 
-const LATIN = '"Helvetica Neue", Arial, sans-serif';
-const URDU = '"Noto Nastaliq Urdu", "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", sans-serif';
-function fit(g: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, size: number, font: string, weight = 700): void {
+export const LATIN = '"Helvetica Neue", Arial, sans-serif';
+export const URDU = '"Noto Nastaliq Urdu", "Noto Naskh Arabic", "Geeza Pro", "Segoe UI", sans-serif';
+export function fit(g: CanvasRenderingContext2D, text: string, x: number, y: number, max: number, size: number, font: string, weight = 700): void {
   g.font = `${weight} ${size}px ${font}`;
   const w = g.measureText(text).width;
   if (w > max) g.font = `${weight} ${Math.floor((size * max) / w)}px ${font}`;
   g.fillText(text, x, y);
 }
-function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color = '#0b5a3a'): void {
+export function panel(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, color = '#0b5a3a'): void {
   g.fillStyle = '#f4f4ee';
   g.beginPath(); g.roundRect(x, y, w, h, 18); g.fill();
   g.fillStyle = color;
@@ -71,7 +73,7 @@ function gantry(k: Kit, z: number, exit: { name: string; urdu: string } | null, 
   k.metal.push(box(exit ? 13.6 : 7.8, 0.1, 0.1, exit ? -1.6 : 1.4, 6.9, z - 0.12, STEEL));
   (k.picture(t, 13.9, 2.9, -1.6, 5.5, z).material as MeshStandardMaterial).alphaTest = 0.5; // see-through between the boards
 }
-function arrow(g: CanvasRenderingContext2D, k = 1): void {
+export function arrow(g: CanvasRenderingContext2D, k = 1): void {
   g.fillStyle = '#f7f7f2';
   g.beginPath();
   for (const [x, y] of [[0, -58], [40, -8], [15, -8], [15, 54], [-15, 54], [-15, -8], [-40, -8]]) g.lineTo(x * k, y * k);
@@ -86,7 +88,7 @@ function shield(g: CanvasRenderingContext2D, x: number, y: number): void {
   g.fillText('M-2', x + 64, y + 45);
 }
 /** Roadside board on two posts. */
-function board(k: Kit, x: number, z: number, w: number, h: number, up: number, draw: (g: CanvasRenderingContext2D) => void, pw = 768): void {
+export function board(k: Kit, x: number, z: number, w: number, h: number, up: number, draw: (g: CanvasRenderingContext2D) => void, pw = 768): void {
   k.picture(pictureOf(pw, Math.round((pw * h) / w), draw), w, h, x, up, z);
   k.metal.push(box(w * 0.98, h * 0.98, 0.05, x, up + h * 0.01, z - 0.04, STEEL));
   for (const o of [-0.32, 0.32]) k.metal.push(cylinder(0.07, 0.07, up + h, x + o * w, -0.6, z - 0.12, STEEL, 8));
@@ -107,7 +109,7 @@ function distances(k: Kit, z: number, s: number): void {
     });
   });
 }
-function nameBoard(k: Kit, p: Pick<Place, 'name' | 'urdu'>, z: number, color = '#0b5a3a', x = L - 4.4): void {
+export function nameBoard(k: Kit, p: Pick<Place, 'name' | 'urdu'>, z: number, color = '#0b5a3a', x = L - 4.4): void {
   board(k, x, z, 4.8, 1.9, 1.5, (g) => {
     panel(g, 0, 0, 768, 304, color);
     g.textAlign = 'center';
@@ -115,7 +117,7 @@ function nameBoard(k: Kit, p: Pick<Place, 'name' | 'urdu'>, z: number, color = '
     fit(g, p.name, 384, 218, 680, 76, LATIN);
   });
 }
-function speedSign(k: Kit, z: number, text: string, warn = false): void {
+export function speedSign(k: Kit, z: number, text: string, warn = false): void {
   board(k, L - 2.6, z, warn ? 1.5 : 1.3, warn ? 1.5 : 1.3, 1.9, (g) => {
     g.fillStyle = warn ? '#f2c21a' : '#ffffff';
     g.fillRect(0, 0, 256, 256);
@@ -130,6 +132,23 @@ function speedSign(k: Kit, z: number, text: string, warn = false): void {
     g.fillStyle = '#111'; g.textAlign = 'center'; g.textBaseline = 'middle';
     fit(g, text, 128, 134, 160, 100, LATIN, 800);
   }, 256);
+}
+
+/** Yellow and black arrow boards round the outside of a sharp bend. */
+function chevrons(k: Kit, from: number, to: number, right: boolean): void {
+  const tiles: Tile[] = [];
+  for (let s = from; s <= to; s += 14) {
+    const x = right ? L - 0.9 : R + 0.9;
+    tiles.push({ i: 0, w: 0.95, h: 1.15, x, y: 1.15, z: -s });
+    k.metal.push(cylinder(0.05, 0.05, 1.3, x, 0, -s - 0.06, STEEL, 6), box(0.93, 1.13, 0.03, x, 1.16, -s - 0.04, STEEL));
+  }
+  k.sheet(1, 1, 128, 160, (g) => {
+    g.fillStyle = '#f2c21a'; g.fillRect(0, 0, 128, 160);
+    g.fillStyle = '#111';
+    g.beginPath();
+    for (const [x, y] of [[26, 14], [70, 14], [108, 80], [70, 146], [26, 146], [64, 80]]) g.lineTo(right ? x : 128 - x, y);
+    g.fill();
+  }, tiles);
 }
 
 // ---- road structures ----------------------------------------------------------
@@ -178,79 +197,29 @@ function overpass(k: Kit, z: number, wide = 9): void {
   }
 }
 
-/** Canopy over every lane on curved brown ribs, as at Islamabad. */
-function tollPlaza(k: Kit, title: string, urdu: string): void {
-  const x0 = L - 15;
-  const x1 = R + 15;
-  const mid = (x0 + x1) / 2;
-  const rib = 0x7d4a33;
-  const legs = [x0 + 1, L - 8, L - 1.5, MIDDLE, R + 1.5, R + 8, x1 - 1];
-  for (const side of [-1, 1]) k.stone.push(box(17, 0.06, 170, side < 0 ? L - 8.4 : R + 8.4, -0.05, 0, 0xaaa598));
-  for (const x of legs) {
-    for (const f of [-1, 1]) {
-      let last: [number, number, number] = [x, 0, f * 1.2];
-      for (let i = 1; i <= 9; i++) {
-        const a = (i / 9) * Math.PI * 0.5;
-        const next: [number, number, number] = [x, Math.sin(a) * 7.4, f * (1.2 + (1 - Math.cos(a)) * 7.6)];
-        k.metal.push(bar(last, next, 0.17, 0.17, rib, 8));
-        last = next;
-      }
-    }
-    // island with striped nose and a booth
-    k.stone.push(box(1.9, 0.28, 24, x, 0, 0, PALE));
-    for (let i = 0; i < 6; i++) k.stone.push(box(1.94, 0.3, 0.5, x, 0, 12 - i * 1, i % 2 ? 0x1a1a1a : 0xf2b90f));
-    k.stone.push(drum(0.75, 0.75, 1.1, x, 0, 13, 0xf2b90f), drum(0.76, 0.76, 0.25, x, 0.45, 13, 0x1a1a1a));
-    k.stone.push(box(1.5, 1, 2.8, x, 0.28, 0, 0xe9b414), box(1.6, 0.18, 3, x, 2.75, 0, 0xe9b414));
-    k.glass.push(box(1.42, 1.5, 2.7, x, 1.27, 0, 0x14202a));
-    for (const [dx, dz] of [[-0.7, -1.35], [0.7, -1.35], [-0.7, 1.35], [0.7, 1.35]]) k.stone.push(box(0.1, 1.5, 0.1, x + dx, 1.27, dz, 0xe9b414));
-  }
-  // roof: a shallow barrel
-  for (let i = 0; i < 10; i++) {
-    const za = -9.2 + i * 1.84;
-    const h = (z: number) => 7.5 + 1.5 * (1 - (z / 9.2) ** 2);
-    const g = box(x1 - x0 + 3, 0.16, 1.9, mid, 0, 0, 0xf1f0ea);
-    g.rotateX(-Math.atan2(h(za + 1.84) - h(za), 1.84)).translate(0, (h(za) + h(za + 1.84)) / 2, za + 0.92);
-    k.stone.push(g);
-  }
-  k.stone.push(box(x1 - x0 + 3.4, 1.9, 0.3, mid, 6.9, 9.35, GREEN), box(x1 - x0 + 3.4, 1.9, 0.3, mid, 6.9, -9.35, GREEN));
-  const own = (L + MIDDLE) / 2;
-  k.picture(pictureOf(1536, 160, (g) => {
-    g.fillStyle = '#0b5a3a'; g.fillRect(0, 0, 1536, 160);
-    g.fillStyle = '#fff'; g.textBaseline = 'middle';
-    g.textAlign = 'left'; fit(g, title, 30, 84, 900, 96, LATIN);
-    g.textAlign = 'right'; fit(g, urdu, 1500, 84, 520, 58, URDU);
-  }), 17.4, 1.8, own, 6.95, 9.52);
-  // lane lights
-  [-3.6, 0, 3.6].forEach((x) => k.picture(pictureOf(256, 128, (g) => {
-    g.fillStyle = '#0c0f10'; g.fillRect(0, 0, 256, 128);
-    g.fillStyle = '#35e36b'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    fit(g, 'M-TAG', 90, 68, 150, 60, LATIN, 800);
-    g.beginPath(); for (const [px, py] of [[206, 104], [178, 66], [196, 66], [196, 26], [216, 26], [216, 66], [234, 66]]) g.lineTo(px, py); g.fill();
-  }), 2, 1, x, 5.75, 9.2, 0, 0.9));
-  for (const z of [-48, 48]) for (const x of [L - 10, R + 10]) mast(k, x, z);
-}
 /** Tall floodlight mast */
-function mast(k: Kit, x: number, z: number): void {
+export function mast(k: Kit, x: number, z: number): void {
   k.metal.push(cylinder(0.12, 0.3, 22, x, 0, z, STEEL, 10), drum(1.3, 1.3, 0.25, x, 21.6, z, 0x6b7074, 12));
   for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28; k.metal.push(box(0.6, 0.35, 0.5, x + Math.cos(a) * 1.5, 21.3, z + Math.sin(a) * 1.5, 0xdfe5ea)); }
 }
 
 /** Water, parapets, lamp posts and a few boats for one river. */
-function riverCrossing(k: Kit, from: number, to: number, lamps: boolean): void {
+export function riverCrossing(k: Kit, from: number, to: number, lamps: boolean, L0 = L, R0 = R, middle: number | null = MIDDLE): void {
+  const lampX = middle ?? L0 - 0.15;
   const len = to - from;
-  const plane = new PlaneGeometry(1500, len + 20, 1, 8).rotateX(-Math.PI / 2).translate(MIDDLE, -6.3, 0);
+  const plane = new PlaneGeometry(1500, len + 20, 1, 8).rotateX(-Math.PI / 2).translate((L0 + R0) / 2, -6.3, 0);
   k.add(plane, k.use.water);
-  for (const x of [L - 0.15, R + 0.15]) {
+  for (const x of [L0 - 0.15, R0 + 0.15]) {
     k.stone.push(box(0.5, 1.5, len + 24, x, -1.4, 0, 0x9e998e));
     k.stone.push(box(0.36, 0.9, len + 24, x, 0, 0, PALE));
     k.metal.push(box(0.1, 0.1, len + 24, x, 1.25, 0, STEEL));
     for (let z = -len / 2; z <= len / 2; z += 3) k.metal.push(box(0.09, 0.45, 0.09, x, 0.85, z, STEEL));
   }
-  k.stone.push(box(0.4, 0.95, len + 24, MIDDLE, 0, 0, PALE));
+  if (middle !== null) k.stone.push(box(0.4, 0.95, len + 24, middle, 0, 0, PALE));
   if (lamps) {
     for (let z = -len / 2 + 15; z < len / 2; z += 34) {
-      k.metal.push(cylinder(0.08, 0.13, 9.5, MIDDLE, 0.9, z, STEEL, 8));
-      for (const o of [-1, 1]) k.metal.push(bar([MIDDLE, 10.2, z], [MIDDLE + o * 2.2, 10.7, z], 0.06, 0.05, STEEL, 6), box(0.9, 0.12, 0.35, MIDDLE + o * 2.5, 10.62, z, 0xdfe5ea));
+      k.metal.push(cylinder(0.08, 0.13, 9.5, lampX, 0.9, z, STEEL, 8));
+      for (const o of middle === null ? [1] : [-1, 1]) k.metal.push(bar([lampX, 10.2, z], [lampX + o * 2.2, 10.7, z], 0.06, 0.05, STEEL, 6), box(0.9, 0.12, 0.35, lampX + o * 2.5, 10.62, z, 0xdfe5ea));
     }
   }
   for (let i = 0; i < 4; i++) {
@@ -261,9 +230,27 @@ function riverCrossing(k: Kit, from: number, to: number, lamps: boolean): void {
   }
 }
 
+/** Deck beams, crossheads and tall double piers under the bridge below Kallar Kahar. */
+function viaduct(k: Kit): void {
+  const half = (VIADUCT.to - VIADUCT.from) / 2 + 6;
+  for (let z = -half; z < half; z += 5) {
+    for (const x of [L + 0.1, R - 0.1]) {
+      k.stone.push(box(0.5, 1.9, 5.05, x, -2, z + 2.5, 0xa8a398));
+      k.stone.push(box(0.34, 0.5, 5.05, x, 0, z + 2.5, 0xe2a91c), box(0.36, 0.5, 1.1, x, 0.005, z + 0.8, 0x1d1c1a), box(0.36, 0.5, 1.1, x, 0.005, z + 3.3, 0x1d1c1a));
+      k.metal.push(box(0.1, 0.1, 5.05, x, 0.95, z + 2.5, STEEL), box(0.08, 0.5, 0.08, x, 0.5, z + 2.5, STEEL));
+    }
+    for (const x of [L + 5, 3, 11, R - 5]) k.stone.push(box(0.8, 1.7, 5.05, x, -2.1, z + 2.5, 0x8e897e));
+    k.stone.push(box(R - L, 0.3, 5.05, (L + R) / 2, -0.42, z + 2.5, 0x8e897e));
+  }
+  for (let z = -half + 16; z < half - 8; z += 27) {
+    k.stone.push(box(R - L - 1, 1.8, 2.6, (L + R) / 2, -3.9, z, 0xb0aba0));
+    for (const x of [L + 5, R - 5]) k.stone.push(box(3.4, 46, 2.2, x, -49.5, z, 0xb4afa4), box(3.9, 1, 2.7, x, -4.8, z, 0xa39e93));
+  }
+}
+
 // ---- buildings ------------------------------------------------------------------
 
-function mosque(k: Kit, x: number, y: number, z: number, size: number, body = PALE, domes = 0xf4f1e8): void {
+export function mosque(k: Kit, x: number, y: number, z: number, size: number, body = PALE, domes = 0xf4f1e8): void {
   const w = 14 * size;
   k.stone.push(box(w, 5 * size, 9 * size, x, y, z, body), box(w * 1.04, 0.5 * size, 9.5 * size, x, y + 5 * size, z, domes));
   for (const o of [-1, 0, 1]) {
@@ -274,13 +261,13 @@ function mosque(k: Kit, x: number, y: number, z: number, size: number, body = PA
   minaret(k, x - w * 0.56, y, z + 4 * size, 15 * size, 0.85 * size, body, domes);
   minaret(k, x + w * 0.56, y, z + 4 * size, 15 * size, 0.85 * size, body, domes);
 }
-function minaret(k: Kit, x: number, y: number, z: number, h: number, r: number, body: number, top: number): void {
+export function minaret(k: Kit, x: number, y: number, z: number, h: number, r: number, body: number, top: number): void {
   k.stone.push(drum(r * 0.72, r, h, x, y, z, body, 10));
   for (const f of [0.45, 0.82]) k.stone.push(drum(r * 1.35, r * 1.0, h * 0.03, x, y + h * f, z, top, 10));
   k.stone.push(drum(r * 1.2, r * 0.8, h * 0.03, x, y + h, z, top, 10), onion(r * 0.85, x, y + h * 1.03, z, top));
 }
 /** Flat-roofed block of the kind that lines every Pakistani town. */
-function block(k: Kit, x: number, z: number, w: number, h: number, l: number, color: number): void {
+export function block(k: Kit, x: number, z: number, w: number, h: number, l: number, color: number): void {
   k.stone.push(box(w, h, l, x, -1.2, z, color), box(w * 0.4, 2.4, l * 0.4, x + w * 0.1, h - 1.2, z, color), drum(0.8, 0.8, 1.4, x - w * 0.25, h - 1.2, z, 0x2a5fa8, 10));
   for (let f = 1.4; f < h - 1.6; f += 3.2) {
     k.glass.push(box(w * 0.86, 1.3, 0.12, x, f - 0.6, z + l / 2, 0));
@@ -320,7 +307,7 @@ function lahore(k: Kit): void {
   for (let i = 0; i < 34; i++) {
     const left = i % 2 === 0;
     const h = 5 + hash(i, 1) ** 2 * 19;
-    const d = 34 + hash(i, 2) * 70;
+    const d = 52 + hash(i, 2) * 70;
     const zz = 60 - i * 13 + hash(i, 3) * 10;
     if (left ? zz < -165 && zz > -300 && d > 50 : zz < -100 && zz > -200) continue;
     block(k, left ? L - d : R + d, zz, 9 + hash(i, 4) * 8, h, 9 + hash(i, 5) * 8, paint[i % 5]);
@@ -456,28 +443,123 @@ function oilField(k: Kit): (s: number, time: number) => void {
   return (_, time) => { for (const b of beams) b.rotation.x = Math.sin(time * 1.3 + b.userData.phase) * 0.3; };
 }
 
-function kallarKahar(k: Kit): void {
-  const g = new PlaneGeometry(LAKE.rd * 2.6, LAKE.rs * 2.5, 1, 14).rotateX(-Math.PI / 2).translate(L - LAKE.d, LAKE.level, 0);
-  k.add(g, k.use.water);
+function kallarKahar(k: Kit): (s: number, time: number) => void {
+  const Z = (s: number) => LAKE.s - s; // along the road, from the lake's middle
+  const ground = (x: number, z: number) => height(x, LAKE.s - z);
+  const water = LAKE.level;
+  k.add(new PlaneGeometry(LAKE.rd * 2.7, LAKE.rs * 2.5, 1, 24).rotateX(-Math.PI / 2).translate(L - LAKE.d, water, 0), k.use.lake);
+
+  // Swan pedal boats and canopied motor boats, slowly crossing
+  const boats: Object3D[] = [];
+  const kits: Kit[] = [];
+  for (let i = 0; i < 11; i++) {
+    const b = new Kit(k.use);
+    const color = [0xf4f2ec, 0xc7402f, 0x2f74b0, 0xe2b22a, 0xf4f2ec][i % 5];
+    b.stone.push(lathe([[0.001, -0.35], [0.75, -0.15], [1.05, 0.5], [0.85, 0.5], [0.001, 0.15]], 0, 0, 0, color, 14).scale(1, 1, i % 3 ? 1.7 : 2.8));
+    if (i % 3) { // swan
+      b.stone.push(bar([0, 0.4, -1.5], [0, 1.5, -1.9], 0.2, 0.14, 0xf7f5f0, 8), bar([0, 1.5, -1.9], [0, 2.05, -1.55], 0.14, 0.14, 0xf7f5f0, 8), ball(0.24, 0, 2.1, -1.65, 0xf7f5f0), bar([0, 2.08, -1.8], [0, 1.98, -2.15], 0.09, 0.03, 0xe07a1c, 6));
+      b.stone.push(box(1.7, 0.08, 1.7, 0, 1.75, 0.2, color === 0xf4f2ec ? 0x2f74b0 : color));
+    } else b.stone.push(box(1.9, 0.1, 3.4, 0, 1.95, 0, 0x2b62ad));
+    for (const [x, z] of [[-0.75, -0.6], [0.75, -0.6], [-0.75, 1], [0.75, 1]]) b.metal.push(cylinder(0.035, 0.035, 1.7, x, 0.3, z, STEEL, 5));
+    for (const x of [-0.35, 0.35]) b.stone.push(box(0.36, 0.62, 0.26, x, 0.35, 0.3, [0xb33a3a, 0x3a6fb3, 0xd9d2c2, 0x4a7a4a][(i + (x > 0 ? 1 : 0)) % 4]), ball(0.13, x, 1.1, 0.3, 0x8a5a3c));
+    const g = b.finish();
+    g.userData = { x: L - 62 - hash(i, 1) * 120, z: (hash(i, 2) - 0.5) * 230, a: hash(i, 3) * 6.28, i };
+    k.group.add(g); boats.push(g); kits.push(b);
+  }
+
+  // Jetty and the boat club on the near shore
+  const jz = Z(at(7730));
+  k.stone.push(box(26, 0.25, 2.6, L - 47, water + 0.75, jz, 0x8a6a48), box(9, 0.25, 9, L - 62, water + 0.75, jz, 0x8a6a48));
+  for (let i = 0; i < 9; i++) for (const o of [-1.1, 1.1]) k.stone.push(cylinder(0.1, 0.1, 3.2, L - 36 - i * 3, water - 1.4, jz + o, 0x5f4a36, 6));
+  k.stone.push(drum(3.4, 3.4, 0.2, L - 62, water + 3.7, jz, 0x9c4a36, 8), lathe([[4.2, 0], [0.2, 1.9], [0.001, 2]], L - 62, water + 3.9, jz, 0x9c4a36, 8));
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * 6.28; k.stone.push(cylinder(0.11, 0.11, 3, L - 62 + Math.cos(a) * 3, water + 0.9, jz + Math.sin(a) * 3, PALE, 6)); }
+
+  // Lakeside garden: palms, a wall walk and white lamps
+  for (let i = 0; i < 17; i++) {
+    const x = L - 19 - hash(i, 7) * 12;
+    const z = Z(at(7655)) - i * 15.5;
+    k.stone.push(...palm(x, ground(x, z) - 0.2, z, 6 + hash(i, 8) * 4.5, i * 1.37));
+  }
+  for (let z = -170; z < 130; z += 6) {
+    const x = L - 31;
+    const y = Math.max(water + 0.3, ground(x, z)) - 0.2;
+    k.stone.push(box(0.4, 0.8, 6.05, x, y, z, 0xd9d2c2));
+    if (Math.round((z + 170) / 6) % 4 === 0) { k.metal.push(cylinder(0.05, 0.07, 3.6, x + 1, y, z, 0xdfe3e6, 6)); k.stone.push(ball(0.22, x + 1, y + 3.7, z, 0xfaf7ea)); }
+  }
+
+  // Takht-e-Babri: the stone throne cut for Babur in 1519, on its rock among trees
+  const tx = L - 15;
+  const tz = Z(at(7640));
+  const ty = ground(tx, tz) - 0.4;
+  k.stone.push(drum(5.6, 7, 2, tx, ty, tz, 0xa89a80, 9), box(5.4, 0.7, 4.4, tx, ty + 2, tz, 0xbdb096), box(3.6, 0.7, 3, tx, ty + 2.7, tz - 0.3, 0xc7bba2), box(3.4, 1.5, 0.6, tx, ty + 3.4, tz - 1.6, 0xb5a88e));
+  for (let i = 0; i < 6; i++) k.stone.push(box(1.7, 0.36, 0.5, tx, ty + 0.3 + i * 0.36, tz + 5.4 - i * 0.55, 0xc7bba2));
+
+  // The town climbing the far shore, packed and pastel, with its mosque
+  const paint = [0xe3d9c4, 0xcfa98a, 0xd9c9b0, 0xb98f73, 0xe8e4d8, 0xa8c0c4, 0xd8b8a0];
+  for (let i = 0; i < 74; i++) {
+    const d = 270 + hash(i, 21) ** 0.8 * 170;
+    const z = -235 + hash(i, 22) * 400;
+    const x = L - d;
+    const [w, h, l] = [8 + hash(i, 23) * 7, 4 + hash(i, 24) ** 2 * 9, 8 + hash(i, 25) * 7];
+    const y = ground(x, z) - 1.5;
+    k.stone.push(box(w, h + 1.5, l, x, y, z, paint[i % 7]), box(w * 0.4, 2.3, l * 0.4, x - w * 0.2, y + h + 1.5, z, paint[(i + 2) % 7]));
+    for (let f = 1; f < h - 1; f += 3) for (const o of [-0.3, 0, 0.3]) k.stone.push(box(0.14, 1.2, 1.1, x + w / 2, y + 1.6 + f, z + o * l, 0x3b444a));
+  }
+  mosque(k, L - 300, ground(L - 300, -20) - 1, -20, 1.7, 0xf0ede4, 0x2f7f55);
+
+  // TDCP resort: long white blocks with red roofs at the south end
+  for (let i = 0; i < 4; i++) {
+    const x = L - 118 - i * 27;
+    const z = Z(at(7575)) + (i % 2) * 8;
+    const y = ground(x, z) - 1;
+    k.stone.push(box(21, 7.5, 11, x, y, z, 0xf0ebdf), box(22.5, 0.5, 13, x, y + 7.5, z, 0x9c4a36, 1, 1), box(20, 2, 7, x, y + 8, z, 0x9c4a36, 0.9, 0.15));
+    k.glass.push(box(18, 1.7, 0.12, x, y + 2, z - 5.5, 0), box(18, 1.7, 0.12, x, y + 5, z - 5.5, 0));
+  }
+
+  // The darbar with its green dome, up on the hill to the right, and a stair of flags
+  const sx = R + 58;
+  const sz = Z(at(7850));
+  const sy = ground(sx, sz) - 1.5;
+  k.stone.push(box(26, 3, 24, sx, sy - 1, sz, 0xb9ae98), box(13, 7, 13, sx, sy + 2, sz, 0xf6f3ea), box(14, 0.7, 14, sx, sy + 9, sz, 0x2f7f55), drum(4.9, 4.9, 1.7, sx, sy + 9.7, sz, 0xf6f3ea), onion(5.3, sx, sy + 11.2, sz, 0x1f7a4a));
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) minaret(k, sx + a * 11.5, sy + 2, sz + b * 10.5, 13, 0.8, 0xf6f3ea, 0x1f7a4a);
+  k.stone.push(box(0.2, 3.4, 2.6, sx - 6.6, sy + 2, sz, 0x4d5a52));
   for (let i = 0; i < 7; i++) {
-    const x = L - LAKE.d + (hash(i, 1) - 0.4) * 130;
-    const z = (hash(i, 2) - 0.5) * 190;
-    const color = [0xf2efe8, 0xc7402f, 0x2f74b0, 0xe2b22a][i % 4];
-    k.stone.push(lathe([[0.001, -0.3], [0.8, -0.1], [1.05, 0.5]], 0, 0, 0, color, 12).scale(1, 1, 2.6).rotateY(hash(i, 3) * 3).translate(x, LAKE.level + 0.1, z));
-    if (i % 2) k.stone.push(box(1.9, 0.1, 2.6, x, LAKE.level + 2.1, z, 0x2f74b0), box(0.1, 1.8, 0.1, x - 0.8, LAKE.level + 0.3, z, PALE), box(0.1, 1.8, 0.1, x + 0.8, LAKE.level + 0.3, z, PALE));
+    const x = R + 17 + i * 4.4;
+    const y = ground(x, sz + 9);
+    k.metal.push(cylinder(0.05, 0.06, 5, x, y - 0.5, sz + 9, STEEL, 5));
+    k.stone.push(box(0.04, 0.8, 1.4, x, y + 3.6, sz + 9.7, [0x1f7a4a, 0xb3202a, 0xd8a820][i % 3]));
   }
-  // lakeside resort on the far shore
-  for (let i = 0; i < 6; i++) {
-    const x = L - LAKE.d - 165;
-    const z = -70 + i * 27;
-    const y = height(x, LAKE.s - z) - 1;
-    k.stone.push(box(12, 6 + (i % 3) * 3, 16, x, y, z, i % 2 ? 0xe3d9c4 : 0xcfa98a), box(13, 0.6, 17, x, y + 6 + (i % 3) * 3, z, 0x9c4a36));
-    k.glass.push(box(0.2, 1.6, 13, x + 6.05, y + 2.4, z, 0));
-  }
-  // the shrine on the hill above the lake
-  const sx = R + 74;
-  const sy = height(sx, LAKE.s + 40) - 1;
-  mosque(k, sx, sy, -40, 1.1, 0xf0ede4, 0x2f7f55);
+
+  // Peacocks on the verge
+  [[L - 4.2, 7668], [L - 5.6, 7674], [L - 4.6, 7842], [L - 6.4, 7850], [R + 3.6, 7760]].forEach(([x, s], i) => {
+    const z = Z(at(s));
+    const y = ground(x, z);
+    k.stone.push(...peacock(x, y, z, i % 2 === 0, hash(i, 31) * 6.28));
+  });
+  nameBoard(k, { name: 'Takht-e-Babri', urdu: 'تخت بابری' }, tz + 9, '#6b3f1d');
+
+  const disposeOwn = k.dispose.bind(k);
+  k.dispose = () => { kits.forEach((b) => b.dispose()); disposeOwn(); };
+  return (_, time) => {
+    for (const b of boats) {
+      const d = b.userData as { x: number; z: number; a: number; i: number };
+      const t = time * (d.i % 3 ? 0.035 : 0.09) + d.a;
+      b.position.set(d.x + Math.cos(t) * 16, water + 0.12 + Math.sin(time * 1.4 + d.i) * 0.04, d.z + Math.sin(t) * 22);
+      b.rotation.y = -Math.atan2(Math.cos(t) * 22, -Math.sin(t) * 16) - Math.PI / 2;
+    }
+  };
+}
+/** A peacock, with its tail fanned or trailing behind it. */
+function peacock(x: number, y: number, z: number, fan: boolean, turn: number): BufferGeometry[] {
+  const blue = 0x1747a6;
+  const parts = [ball(0.22, 0, 0.5, 0, blue, 0.8), bar([0, 0.55, -0.14], [0, 0.98, -0.24], 0.08, 0.05, blue, 6), ball(0.075, 0, 1.02, -0.27, blue), bar([0, 1.02, -0.32], [0, 1, -0.44], 0.03, 0.01, 0xd8c89a, 4)];
+  for (const o of [-0.08, 0.08]) parts.push(bar([o, 0, 0], [o, 0.4, 0], 0.02, 0.02, 0x8a7a5a, 4));
+  if (fan) for (let i = 0; i < 15; i++) {
+    const a = (i / 14 - 0.5) * 2.9;
+    const tip: [number, number, number] = [Math.sin(a) * 1.25, 0.5 + Math.cos(a) * 1.25, 0.3];
+    parts.push(bar([0, 0.5, 0.12], tip, 0.03, 0.13, 0x1f7a52, 3), ball(0.085, tip[0] * 0.92, 0.5 + (tip[1] - 0.5) * 0.92, 0.24, i % 2 ? 0x2746b8 : 0xc99a2a));
+  } else parts.push(bar([0, 0.52, 0.1], [0, 0.12, 1.6], 0.1, 0.24, 0x1f7a52, 6));
+  return parts.map((g) => g.rotateY(turn).translate(x, y, z));
 }
 
 function faisalMosque(k: Kit): void {
@@ -538,15 +620,22 @@ export function landmarks(): Landmark[] {
   const list: Landmark[] = [];
   const add = (s: number, build: Landmark['build'], ahead = 860, behind = 60) => list.push({ s, ahead, behind, build });
 
-  add(150, lahore, 860, 330);
-  add(at(90), (k) => { gantry(k, 0, null, '', 375); });
+  const lanes = [-3.6, 0, 3.6, 10.8, 14.4, 18];
+  add(250, lahore, 860, 330);
+  add(560, (k) => { gantry(k, 0, null, '', 360); });
   for (const r of RIVERS) {
-    const p = place(r.id);
-    add((r.from + r.to) / 2, (k) => riverCrossing(k, r.from, r.to, r.id !== 'jhelum'), 860, (r.to - r.from) / 2 + 60);
-    add(r.from - 40, (k) => nameBoard(k, p, 0, '#1b4f9c'));
+    add((r.from + r.to) / 2, (k) => riverCrossing(k, r.from, r.to, r.id !== 'jhelum'), 860, (r.to - r.from) / 2 + (r.id === 'ravi' ? 170 : 60));
+    if (r.from > 0) add(r.from - 40, (k) => nameBoard(k, r, 0, '#1b4f9c'));
   }
   const ravi = place('raviToll');
-  add(ravi.s, (k) => tollPlaza(k, 'RAVI TOLL PLAZA M-2', ravi.urdu), 860, 110);
+  add(ravi.s, (k) => {
+    tollPlaza(k, { plaza: PLAZAS[0], lanes, left: L, right: R, title: 'RAVI MOTORWAYS TOLL PLAZA M-2', urdu: ravi.urdu, roof: 'flat', color: '#0b5a3a', lamps: LAMPS.motorway });
+    mosque(k, R + 74, -0.6, -8, 0.9);
+    block(k, R + 62, -62, 30, 7.5, 15, 0xe3d9c4);
+    block(k, L - 62, -34, 26, 5, 12, 0xd9d2c2);
+    nameBoard(k, { name: 'M-Tag Registration', urdu: 'ایم ٹیگ رجسٹریشن' }, -24, '#1b4f9c', L - 48);
+  }, 860, 300);
+  add(at(7057.5), viaduct, 860, 110);
   let n = 3;
   for (const p of PLACES) {
     if (p.kind !== 'exit' && p.kind !== 'junction') continue;
@@ -562,20 +651,21 @@ export function landmarks(): Landmark[] {
     add(p.s, (k) => serviceArea(k, p), 860, 190);
     add(p.s - 300, (k) => nameBoard(k, { name: `${p.name.replace(' Service Area', '')} Services 1 km`, urdu: p.urdu }, 0, '#1b4f9c'));
   }
-  for (const s of [900, 1950, 3250, 4100, 5300, 8450, 9250]) add(at(s), (k) => speedSign(k, 0, '120'));
-  for (const s of [2420, 4480, 8850]) add(at(s), (k) => overpass(k, 0, 6), 860, 90); // village crossings
+  for (const s of [1130, 1950, 3250, 4100, 5300, 8680, 9330]) add(at(s), (k) => speedSign(k, 0, '120'));
+  for (const s of [2420, 4480, 8970]) add(at(s), (k) => overpass(k, 0, 6), 860, 90); // village crossings
   add(at(6060), (k) => { nameBoard(k, place('saltRange'), 0, '#6b3f1d'); });
   add(at(6130), (k) => speedSign(k, 0, 'STEEP\nCLIMB', true));
   add(at(6230), (k) => speedSign(k, 0, '80'));
-  add(at(6700), (k) => speedSign(k, 0, 'SHARP\nBENDS', true));
+  add(at(6390), (k) => speedSign(k, 0, 'SHARP\nBENDS', true));
+  for (const [a, b, right] of [[6440, 6580, false], [6670, 6820, true], [6890, 7000, false], [7050, 7150, true], [7340, 7460, false], [7510, 7650, true]] as const) add(at((a + b) / 2), (k) => chevrons(k, at(a) - at((a + b) / 2), at(b) - at((a + b) / 2), right));
   add(at(7180), (k) => speedSign(k, 0, 'LOW\nGEAR', true));
-  add(at(7560), (k) => nameBoard(k, place('kallarKahar'), 0, '#6b3f1d'));
-  add(LAKE.s, kallarKahar, 860, 260);
+  add(at(7270), (k) => nameBoard(k, place('kallarKahar'), 0, '#6b3f1d'));
+  add(LAKE.s, kallarKahar, 860, 280);
   add(place('balkasar').s + 90, oilField, 800, 130);
   add(place('airport').s, airport, 860, 230);
   add(at(9700), (k) => welcome(k, 0, 'WELCOME TO ISLAMABAD', 'اسلام آباد میں خوش آمدید'));
   const isb = place('islamabad');
-  add(isb.s, (k) => tollPlaza(k, 'ISLAMABAD TOLL PLAZA M-2', isb.urdu), 860, 200);
+  add(isb.s, (k) => tollPlaza(k, { plaza: PLAZAS[1], lanes, left: L, right: R, title: 'ISLAMABAD MOTORWAYS TOLL PLAZA M-2', urdu: isb.urdu, roof: 'ribs', color: '#0b5a3a', lamps: LAMPS.motorway }), 860, 260);
   add(isb.s, islamabad, 860, 700);
   add(isb.s, faisalMosque, 860, 700);
   return list.sort((a, b) => a.s - b.s);

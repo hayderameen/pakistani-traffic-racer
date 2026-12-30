@@ -46,7 +46,7 @@ export class Player {
   reset(x: number): void {
     this.x = this.prevX = x;
     this.s = this.prevS = 0;
-    this.v = tune.driving.startKmh * KMH; // rolling start
+    this.v = tune.driving.startKmh * KMH;
     this.vx = this.steer = this.accel = 0;
     this.lean = this.leanSpeed = this.tip = 0;
     this.rattle = this.heave = this.dive = this.heaveSpeed = this.diveSpeed = 0;
@@ -55,7 +55,7 @@ export class Player {
   }
 
   /** An arcade model: the wheel chases your input, then the car chases the wheel. */
-  step(dt: number, c: Controls, map: RoadMap, crashed: boolean): void {
+  step(dt: number, c: Controls, map: RoadMap, crashed: boolean, ghost = false): void {
     this.prevX = this.x;
     this.prevS = this.s;
     const t = this.car.tune;
@@ -78,6 +78,7 @@ export class Player {
     const before = this.vx;
     this.vx += (target - this.vx) * (1 - Math.exp(-(crashed ? 1.5 : t.grip * loose) * dt));
     this.sway(dt, this.vx - before, crashed);
+    if (ghost) this.tip = 0; // cannot roll over either
 
     this.s += this.v * dt;
     this.x += this.vx * dt;
@@ -89,6 +90,29 @@ export class Player {
       this.vx = 0;
       if (this.scraping) this.v *= Math.exp(-0.9 * dt);
     }
+    this.guide(map);
+  }
+
+  /** The kerbs of a toll plaza steer you into one lane, narrowing as you come up to the booths. */
+  private guide(map: RoadMap): void {
+    for (const g of map.gates) {
+      const d = g.s - this.s;
+      if (d > 60 || d < -10) continue;
+      let lane = map.lanes[0].x;
+      for (const l of map.lanes) if (Math.abs(l.x - this.x) < Math.abs(lane - this.x)) lane = l.x;
+      const room = Math.max(0.12, (3.6 - tune.toll.islandWidth - this.width) / 2) + Math.max(0, d - 10) * 0.072;
+      const off = this.x - lane;
+      if (Math.abs(off) > room) { this.x = lane + Math.sign(off) * room; if (this.vx * off > 0) this.vx = 0; }
+    }
+  }
+
+  /** Back on the road after a crash: upright, in lane, rolling. */
+  recover(x: number, v: number): void {
+    const { s, prevS } = this;
+    this.reset(x);
+    this.s = s;
+    this.prevS = prevS;
+    this.v = v;
   }
 
   /** Checks every wheel against the holes. Returns the hardest hit (0 if none) and which side it was on. */

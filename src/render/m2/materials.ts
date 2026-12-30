@@ -3,7 +3,6 @@ import {
   Vector2, Vector4,
 } from 'three';
 import { graphics } from '../../config';
-import { RIVERS, TOLLS } from '../../sim/m2';
 import { bendable, type Shader } from '../bend';
 
 const FILES = {
@@ -55,14 +54,14 @@ function withRoute(s: Shader, uniforms: Record<string, { value: unknown }>): voi
 }
 
 /** Land: four photo textures blended, with a patchwork of fields beyond the fence. */
-export function groundMaterial(p: Pictures): MeshLambertMaterial {
+export function groundMaterial(p: Pictures, limestone = new Vector2(-9, -8)): MeshLambertMaterial {
   return bendable(new MeshLambertMaterial(), (s) => {
-    withRoute(s, { uTurf: { value: p.turf }, uDry: { value: p.dry }, uSoil: { value: p.soil }, uRock: { value: p.rock }, uTurfN: { value: p['turf-bumps'] }, uRockN: { value: p['rock-bumps'] } });
+    withRoute(s, { uTurf: { value: p.turf }, uDry: { value: p.dry }, uSoil: { value: p.soil }, uRock: { value: p.rock }, uTurfN: { value: p['turf-bumps'] }, uRockN: { value: p['rock-bumps'] }, uLime: { value: limestone } });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aMix;\nattribute float aField;\nvarying vec4 vMix;\nvarying float vField;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMix = aMix; vField = aField;');
     s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uTurf, uDry, uSoil, uRock, uTurfN, uRockN;\nvarying vec4 vMix;\nvarying float vField;')
+      .replace('#include <common>', '#include <common>\nuniform sampler2D uTurf, uDry, uSoil, uRock, uTurfN, uRockN;\nuniform vec2 uLime;\nvarying vec4 vMix;\nvarying float vField;')
       .replace('#include <map_fragment>', /* glsl */ `
         vec2 q = vRoute.xy;
         float far = smoothstep( 20.0, 140.0, vFogDepth );
@@ -71,12 +70,17 @@ export function groundMaterial(p: Pictures): MeshLambertMaterial {
         vec3 dry = mix( texture2D( uDry, q / 4.3 ).rgb, texture2D( uDry, q.yx / 29.0 ).rgb, 0.3 + 0.5 * far ) * vec3( 0.92, 0.88, 0.66 );
         vec3 soil = mix( texture2D( uSoil, q / 3.8 ).rgb, texture2D( uSoil, q.yx / 21.0 ).rgb, 0.3 + 0.5 * far ) * vec3( 2.5, 2.3, 2.1 );
         // Rock is laid on from the side, so the layers run level along the cutting
-        vec2 ru = abs( vFace.x ) > abs( vFace.y ) * 0.8 ? vec2( q.y, vRoute.z ) : q.yx;
+        vec3 fa = abs( vFace );
+        vec2 ru = max( fa.x, fa.z ) < fa.y * 0.75 ? q.yx : fa.x > fa.z ? vec2( q.y, vRoute.z ) : vec2( q.x, vRoute.z );
         ru += ( vec2( vnoise( q / 13.0 ), vnoise( q.yx / 9.0 + 5.0 ) ) - 0.5 ) * vec2( 9.0, 2.5 ); // so the picture's repeats do not line up
         float away = smoothstep( 35.0, 120.0, vFogDepth );
         vec3 rock = mix( texture2D( uRock, ru / 7.0 ).rgb, texture2D( uRock, ru / 43.0 + 0.3 ).rgb, 0.35 + 0.6 * away );
         rock = pow( rock, vec3( 1.15 ) ) * vec3( 2.5, 2.75, 3.0 );
         rock *= mix( vec3( 1.0 ), vec3( 1.12, 0.9, 0.86 ), smoothstep( 0.5, 0.8, vnoise( vec2( vRoute.z / 2.6 + q.y / 60.0, q.y / 90.0 ) ) ) ); // pink salt beds
+        // pale grey limestone nearer Kallar Kahar
+        float lime = smoothstep( uLime.x - 60.0, uLime.x + 60.0, q.y ) * ( 1.0 - smoothstep( uLime.y - 60.0, uLime.y + 60.0, q.y ) );
+        float bed = smoothstep( 0.35, 0.7, vnoise( vec2( vRoute.z / 1.9 + q.y / 45.0, q.y / 60.0 ) ) );
+        rock = mix( rock, vec3( dot( rock, vec3( 0.4 ) ) ) * mix( vec3( 1.5, 1.42, 1.28 ), vec3( 1.12, 0.98, 0.8 ), bed ), lime * 0.85 );
         vec4 w = vMix * vMix;
         // let the taller-looking texture win at the joins, so they are ragged rather than smeared
         w *= vec4( 0.4 + turfA.g * 2.0, 0.5 + dry.r, 0.4 + soil.r * 1.5, 0.6 + rock.r );
@@ -110,19 +114,38 @@ export function groundMaterial(p: Pictures): MeshLambertMaterial {
 }
 
 /** Tarmac. Lines are worked out per pixel, so they stay razor sharp right under the car. */
-export function roadMaterial(p: Pictures, sky: Texture | null): MeshStandardMaterial {
+export interface RoadStyle {
+  key: string;
+  left: number; right: number; // tarmac edges
+  laneFrom: number; // edge of the first lane
+  bridges: { from: number; to: number }[];
+  plazas: Plaza[];
+  lanes: string; // GLSL: 1 where vehicles drive, from q.x
+  marks: string; // GLSL: adds to `white` and `yellow`
+  rumble?: string; // GLSL: 1 on a rumble strip
+  worn: number; // 0 = good motorway, 1 = patched and dusty
+}
+/** Where the road swells out into many toll lanes: it widens by `extra` on each side. */
+export interface Plaza { s: number; extra: number; grow: [number, number]; shrink: [number, number] }
+export function flare(p: Plaza, s: number): number {
+  const ramp = ([a, b]: [number, number]) => { const t = Math.min(1, Math.max(0, (s - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return p.extra * ramp(p.grow) * (1 - ramp(p.shrink));
+}
+export function roadMaterial(p: Pictures, sky: Texture | null, style: RoadStyle): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 0.82, metalness: 0, envMap: sky, envMapIntensity: 0.55 });
   return bendable(m, (s) => {
     withRoute(s, {
       uRoad: { value: p.road }, uRoadN: { value: p['road-bumps'] }, uHaze: { value: HAZE },
-      uBridge: { value: RIVERS.map((r) => new Vector2(r.from, r.to)) }, uToll: { value: new Vector2(TOLLS[0], TOLLS[1]) },
+      uBridge: { value: style.bridges.map((r) => new Vector2(r.from, r.to)) },
+      uToll: { value: style.plazas.map((t) => new Vector2(t.s, t.extra)) }, uFlare: { value: style.plazas.map((t) => new Vector4(...t.grow, ...t.shrink)) },
     });
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', /* glsl */ `#include <common>
         uniform sampler2D uRoad, uRoadN;
         uniform vec3 uHaze;
-        uniform vec2 uBridge[ 3 ];
-        uniform vec2 uToll;
+        uniform vec2 uBridge[ ${style.bridges.length} ];
+        uniform vec2 uToll[ ${style.plazas.length} ];
+        uniform vec4 uFlare[ ${style.plazas.length} ];
         // how much of this pixel a stripe covers, so distant lines fade instead of flickering
         float stripe( float v, float centre, float halfWidth, float px ) {
           return clamp( ( halfWidth - abs( v - centre ) ) / px + 0.5, 0.0, 1.0 ) * min( 1.0, 2.0 * halfWidth / px );
@@ -131,28 +154,40 @@ export function roadMaterial(p: Pictures, sky: Texture | null): MeshStandardMate
         vec2 q = vRoute.xy;
         vec2 px = max( fwidth( q ), vec2( 0.0005 ) );
         float bridge = 0.0;
-        for ( int i = 0; i < 3; i ++ ) bridge = max( bridge, step( uBridge[ i ].x, q.y ) * step( q.y, uBridge[ i ].y ) );
-        float toll = max( 1.0 - smoothstep( 58.0, 58.6, abs( q.y - uToll.x ) ), 1.0 - smoothstep( 58.0, 58.6, abs( q.y - uToll.y ) ) );
+        for ( int i = 0; i < ${style.bridges.length}; i ++ ) bridge = max( bridge, step( uBridge[ i ].x, q.y ) * step( q.y, uBridge[ i ].y ) );
+        float toll = 0.0, spread = 0.0, away = 1e4;
+        for ( int i = 0; i < ${style.plazas.length}; i ++ ) {
+          float gone = abs( q.y - uToll[ i ].x );
+          away = min( away, gone );
+          toll = max( toll, 1.0 - smoothstep( 58.0, 58.6, gone ) );
+          spread = max( spread, uToll[ i ].y * smoothstep( uFlare[ i ].x, uFlare[ i ].y, q.y ) * ( 1.0 - smoothstep( uFlare[ i ].z, uFlare[ i ].w, q.y ) ) );
+        }
+        float L = ${style.left.toFixed(1)} - spread, R = ${style.right.toFixed(1)} + spread;
+        if ( q.x < L || q.x > R ) discard;
         float concrete = max( bridge, toll );
 
         vec3 fine = texture2D( uRoad, q / 2.7 ).rgb, broad = texture2D( uRoad, q.yx / 19.0 ).rgb;
         float grit = fine.g / 0.22, blotch = broad.g / 0.22;
         vec3 base = vec3( 0.082, 0.083, 0.087 ) * mix( 1.0, grit, 0.75 ) * mix( 1.0, blotch, 0.8 );
         // each lane was resurfaced in long strips, a little lighter or darker
-        float lane = floor( ( q.x + 5.4 ) / 3.6 );
+        float lane = floor( ( q.x + ${(-style.laneFrom).toFixed(1)} ) / 3.6 );
         float strip1 = hash21( vec2( lane, floor( q.y / 143.0 + hash21( vec2( lane, 1.0 ) ) ) ) );
         base *= 0.84 + 0.34 * strip1;
         // wheels polish two tracks in each lane; oil drips between them
-        float inLane = abs( fract( ( q.x + 5.4 ) / 3.6 ) - 0.5 ) * 3.6;
+        float inLane = abs( fract( ( q.x + ${(-style.laneFrom).toFixed(1)} ) / 3.6 ) - 0.5 ) * 3.6;
         float track = smoothstep( 0.42, 0.0, abs( inLane - 0.8 ) );
-        float onLanes = step( -5.4, q.x ) * step( q.x, 5.4 ) + step( 9.0, q.x ) * step( q.x, 19.8 );
+        float onLanes = ${style.lanes};
         base *= 1.0 + onLanes * ( track * 0.16 - 0.2 * smoothstep( 0.55, 0.0, inLane ) * ( 0.5 + 0.5 * vnoise( q / vec2( 0.6, 14.0 ) ) ) );
         // sealed cracks
         float wander = q.x + ( vnoise( vec2( q.y / 5.0, floor( q.x / 3.6 ) ) ) - 0.5 ) * 2.2 + ( vnoise( q / 0.7 ) - 0.5 ) * 0.25;
-        float seam = stripe( fract( wander / 3.6 ) * 3.6, 1.1, 0.022, px.x ) * step( 0.76, vnoise( vec2( q.y / 37.0, floor( wander / 3.6 ) * 9.1 ) ) );
+        float seam = stripe( fract( wander / 3.6 ) * 3.6, 1.1, 0.022, px.x ) * step( ${(0.76 - 0.2 * style.worn).toFixed(2)}, vnoise( vec2( q.y / 37.0, floor( wander / 3.6 ) * 9.1 ) ) );
         float across = q.y + ( vnoise( vec2( q.x / 2.0, floor( q.y / 31.0 ) ) ) - 0.5 ) * 1.6;
         seam = max( seam, stripe( fract( across / 31.0 ) * 31.0, 15.0, 0.03, px.y ) * step( 0.72, hash21( vec2( floor( across / 31.0 ), 4.0 ) ) ) );
         base *= 1.0 - 0.6 * seam * ( 1.0 - concrete );
+        // darker squares where it was dug up and patched
+        vec2 patchAt = vec2( lane, floor( q.y / 23.0 ) );
+        float patch1 = step( hash21( patchAt + 9.0 ), ${(0.3 * style.worn).toFixed(2)} ) * step( abs( inLane - 0.2 - hash21( patchAt ) ), 0.95 ) * step( abs( fract( q.y / 23.0 ) - 0.5 ), 0.06 + 0.16 * hash21( patchAt + 3.0 ) );
+        base *= mix( 1.0, 0.7, patch1 * ( 1.0 - concrete ) );
         // concrete decks, with joints
         vec3 slab = vec3( 0.24, 0.235, 0.22 ) * mix( 1.0, grit, 0.55 ) * mix( 1.0, blotch, 0.9 ) * ( 1.0 - 0.18 * track * onLanes );
         float jointAt = mix( 6.0, 30.0, bridge );
@@ -160,16 +195,18 @@ export function roadMaterial(p: Pictures, sky: Texture | null): MeshStandardMate
         slab *= 1.0 - 0.7 * clamp( joint, 0.0, 1.0 );
         base = mix( base, slab, concrete );
         // dust gathers on the shoulders
-        float edge = min( abs( q.x + 8.8 ), abs( q.x - 23.2 ) );
-        base = mix( base, vec3( 0.3, 0.26, 0.19 ) * grit, ( 1.0 - smoothstep( 0.0, 1.5, edge + ( vnoise( q / 1.3 ) - 0.5 ) * 1.4 ) ) * 0.75 );
+        float edge = min( q.x - L, R - q.x );
+        base = mix( base, vec3( 0.3, 0.26, 0.19 ) * grit, ( 1.0 - smoothstep( 0.0, ${(1.5 + 1.6 * style.worn).toFixed(1)}, edge + ( vnoise( q / 1.3 ) - 0.5 ) * 1.4 ) ) * 0.75 );
 
         float worn = smoothstep( 0.16, 0.62, vnoise( q / 0.16 ) * 0.35 + vnoise( q / 1.7 ) * 0.4 + grit * 0.22 );
         float dash = stripe( fract( q.y / 12.0 ) * 12.0, 2.2, 2.2, px.y );
-        float white = dash * ( stripe( q.x, -1.8, 0.075, px.x ) + stripe( q.x, 1.8, 0.075, px.x ) + stripe( q.x, 12.6, 0.075, px.x ) + stripe( q.x, 16.2, 0.075, px.x ) );
-        white += stripe( q.x, 5.4, 0.09, px.x ) + stripe( q.x, 9.0, 0.09, px.x );
-        float yellow = stripe( q.x, -5.55, 0.1, px.x ) + stripe( q.x, 19.95, 0.1, px.x );
+        float white = 0.0, yellow = 0.0;
+        ${style.marks}
+        // where the road widens its edge lines follow the outside, and fine lines guide the extra lanes
+        yellow = max( yellow, step( 0.3, spread ) * ( stripe( q.x, L + 1.2, 0.1, px.x ) + stripe( q.x, R - 1.2, 0.1, px.x ) ) );
+        float beyond = max( ${style.left.toFixed(1)} - q.x, q.x - ${style.right.toFixed(1)} );
+        white = max( white, step( 0.0, beyond ) * step( 1.6, edge ) * dash * stripe( fract( beyond / 4.6 ) * 4.6, 0.2, 0.075, px.x ) );
         // give-way bars and hatching before each toll plaza
-        float away = min( abs( q.y - uToll.x ), abs( q.y - uToll.y ) );
         float bars = onLanes * step( 62.0, away ) * step( away, 120.0 ) * stripe( fract( away / 7.0 ) * 7.0, 3.5, 0.22, px.y );
         yellow = max( yellow, bars );
         white *= mix( 0.62, 1.0, worn ); yellow *= mix( 0.62, 1.0, worn );
@@ -183,7 +220,7 @@ export function roadMaterial(p: Pictures, sky: Texture | null): MeshStandardMate
       .replace('#include <normal_fragment_maps>', /* glsl */ `
         vec2 rn = ( texture2D( uRoadN, q / 2.7 ).xy - 0.5 ) * 1.1 * ( 1.0 - smoothstep( 12.0, 70.0, vFogDepth ) );
         // rumble strip cut into the hard shoulder
-        float rumble = stripe( q.x, -6.2, 0.2, px.x ) + stripe( q.x, 20.6, 0.2, px.x );
+        float rumble = ${style.rumble ?? '0.0'};
         rn.y += rumble * 0.7 * cos( q.y * 20.0 ) * ( 1.0 - smoothstep( 0.05, 0.2, px.y ) ) * ( 1.0 - concrete );
         normal = normalize( normal + ( viewMatrix * vec4( rn.x, 0.0, -rn.y, 0.0 ) ).xyz );`)
       .replace('#include <opaque_fragment>', /* glsl */ `
@@ -192,7 +229,7 @@ export function roadMaterial(p: Pictures, sky: Texture | null): MeshStandardMate
         float mirage = smoothstep( 0.982, 0.9975, graze ) * smoothstep( 90.0, 260.0, vFogDepth ) * ( 0.4 + 0.35 * vnoise( vec2( q.x / 3.0, q.y / 16.0 + uTime * 0.4 ) ) );
         outgoingLight = mix( outgoingLight, uHaze * 0.95, mirage * 0.75 );
         #include <opaque_fragment>`);
-  }, 'm2-road');
+  }, `road-${style.key}`);
 }
 
 /** Concrete, brick, plaster and painted things: flat colours, roughened and stained. */
@@ -217,7 +254,7 @@ export function glassMaterial(sky: Texture | null): MeshStandardMaterial {
 }
 
 /** River and lake water: rippled, mirroring the sky. */
-export function waterMaterial(sky: Texture | null, color: number): MeshStandardMaterial {
+export function waterMaterial(sky: Texture | null, color: number, weeds = false): MeshStandardMaterial {
   return bendable(new MeshStandardMaterial({ color, roughness: 0.14, metalness: 0, envMap: sky, envMapIntensity: 0.8 }), (s) => {
     withRoute(s, {});
     s.fragmentShader = s.fragmentShader
@@ -228,7 +265,11 @@ export function waterMaterial(sky: Texture | null, color: number): MeshStandardM
         float w0 = WAVE( q );
         vec2 slope = vec2( WAVE( q + vec2( e, 0.0 ) ) - w0, WAVE( q + vec2( 0.0, e ) ) - w0 ) / e * 0.05 * ( 1.0 - smoothstep( 60.0, 300.0, vFogDepth ) * 0.8 );
         normal = normalize( normal + ( viewMatrix * vec4( - slope.x, 0.0, slope.y, 0.0 ) ).xyz );`);
-  }, 'm2-water');
+    if (weeds) s.fragmentShader = s.fragmentShader
+      .replace('diffuseColor.rgb *=', `float weed = smoothstep( 0.56, 0.68, vnoise( vRoute.xy / 31.0 + 3.0 ) * 0.75 + vnoise( vRoute.xy / 5.0 ) * 0.25 );
+        diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.13, 0.2, 0.05 ), weed ); diffuseColor.rgb *=`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( roughness, 0.8, weed );');
+  }, weeds ? 'm2-lake' : 'm2-water');
 }
 
 /**
@@ -248,12 +289,13 @@ export function plantMaterial(picture: Texture, shape: Texture, cells: Vector2, 
         vec2 cellAt = vec2( mod( aCell, uCells.x ), uCells.y - 1.0 - floor( aCell / uCells.x ) );
         vMapUv = vAlphaMapUv = ( vMapUv * 0.985 + 0.0075 + cellAt ) / uCells;`)
       .replace('#include <begin_vertex>', /* glsl */ `
-        vec3 root = ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz;
+        vec3 root = bent( ( modelMatrix * instanceMatrix * vec4( 0.0, 0.0, 0.0, 1.0 ) ).xyz );
         vec2 toEye = cameraPosition.xz - root.xz;
         float side = toEye.y < 0.0 ? -1.0 : 1.0; // the car-choosing screen looks at them from the front
         toEye = normalize( vec2( toEye.x * 0.8, side * max( abs( toEye.y ), 0.6 ) ) );
         float lean = uSway * position.y * position.y * ( sin( uTime * 1.7 + root.x * 0.6 + instanceMatrix[ 3 ].z * 0.23 ) + 0.5 * sin( uTime * 4.1 + instanceMatrix[ 3 ].z ) );
-        vec3 transformed = vec3( ( position.x + lean ) * toEye.y, position.y, - position.x * toEye.x );`);
+        vec3 transformed = vec3( ( position.x + lean ) * toEye.y, position.y, - position.x * toEye.x );`)
+      .replace('mvPosition.xyz = bent( mvPosition.xyz );', 'mvPosition.xyz = root + mat3( instanceMatrix ) * transformed;');
     s.fragmentShader = s.fragmentShader
       // far away the picture is blurry and would vanish, so its edge is moved outwards
       .replace('#include <alphatest_fragment>', 'diffuseColor.a = min( 1.0, diffuseColor.a * ( 1.0 + 0.0075 * min( vFogDepth, 220.0 ) ) );\n#include <alphatest_fragment>');
