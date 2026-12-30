@@ -19,20 +19,39 @@ function paint(g: BufferGeometry, color: number): BufferGeometry {
   return out;
 }
 
-/** A box whose top can be narrower (topW), shorter (topL) and slid along z (slide). */
+/** The corners of a box's 12 triangles, each as x, y, z = 0 or 1, one side after another. */
+const BOX = (() => {
+  const g = new BoxGeometry(1, 1, 1).toNonIndexed().attributes.position;
+  return Uint8Array.from({ length: 108 }, (_, i) => (g.array[i] > 0 ? 1 : 0));
+})();
+/** A box whose top can be narrower (topW), shorter (topL) and slid along z (slide). Landmarks use thousands, so this is written for speed. */
 export function box(
   w: number, h: number, l: number, x: number, y: number, z: number, color: number, topW = 1, topL = 1, slide = 0,
 ): BufferGeometry {
-  const g = new BoxGeometry(w, h, l);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    if (p.getY(i) > 0) {
-      p.setX(i, p.getX(i) * topW);
-      p.setZ(i, p.getZ(i) * topL + slide);
-    }
+  const pos = new Float32Array(108);
+  const nor = new Float32Array(108);
+  const col = new Float32Array(108);
+  c.set(color);
+  for (let i = 0; i < 108; i += 3) {
+    const top = BOX[i + 1];
+    pos[i] = x + (BOX[i] - 0.5) * w * (top ? topW : 1);
+    pos[i + 1] = y + top * h;
+    pos[i + 2] = z + (BOX[i + 2] - 0.5) * l * (top ? topL : 1) + (top ? slide : 0);
+    col[i] = c.r; col[i + 1] = c.g; col[i + 2] = c.b;
   }
-  g.translate(x, y + h / 2, z);
-  return paint(g, color);
+  for (let i = 0; i < 108; i += 9) {
+    const [ax, ay, az] = [pos[i + 3] - pos[i], pos[i + 4] - pos[i + 1], pos[i + 5] - pos[i + 2]];
+    const [bx, by, bz] = [pos[i + 6] - pos[i], pos[i + 7] - pos[i + 1], pos[i + 8] - pos[i + 2]];
+    let [nx, ny, nz] = [ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx];
+    const len = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+    nx /= len; ny /= len; nz /= len;
+    for (let k = i; k < i + 9; k += 3) { nor[k] = nx; nor[k + 1] = ny; nor[k + 2] = nz; }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(pos, 3));
+  g.setAttribute('normal', new BufferAttribute(nor, 3));
+  g.setAttribute('color', new BufferAttribute(col, 3));
+  return g;
 }
 export function wheel(r: number, w: number, x: number, z: number): BufferGeometry[] {
   const tyre = new CylinderGeometry(r, r, w, 12).rotateZ(Math.PI / 2).translate(x, r, z);

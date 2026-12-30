@@ -1,11 +1,11 @@
 import { type BufferGeometry, Float32BufferAttribute, type MeshStandardMaterial, type Object3D, PlaneGeometry } from 'three';
 import { BufferGeometry as Geometry } from 'three';
-import { at, type Place, place, PLACES, realKm, RIVERS, VIADUCT } from '../../sim/m2';
+import { at, CANALS, EXITS, kk, type Place, place, PLACES, RAILWAY, realKm, RIVERS, RUNWAY, VIADUCT } from '../../sim/m2';
 import { palm } from '../props';
 import { LAMPS, tollPlaza } from '../toll';
 import { bar, box, cylinder } from '../shapes';
 import { ball, drum, Kit, type Tile, lathe, onion, type Palette } from './kit';
-import { hash, height, LAKE, LEFT as L, PLAZAS, RIGHT as R } from './land';
+import { GROVES, hash, height, LAKE, LEFT as L, PADDIES, PLAZAS, ramp, RIGHT as R, slipAt } from './land';
 import { pictureOf } from './materials';
 
 const GREEN = 0x0b5a3a;
@@ -195,6 +195,266 @@ function overpass(k: Kit, z: number, wide = 9): void {
     g.setAttribute('color', new Float32BufferAttribute(col, 3));
     k.stone.push(g);
   }
+}
+
+/** Roads leaving and joining on both sides, each with its little toll booth, meeting the bridge's ramps in the fields. */
+function slipRoads(k: Kit): void {
+  const strip = (points: [number, number, number][], half: number, color: number) => {
+    const pos: number[] = [];
+    for (let i = 0; i < points.length - 1; i++) {
+      const side = (q: number, sign: number): number[] => {
+        const [f, t] = [points[Math.max(0, q - 1)], points[Math.min(points.length - 1, q + 1)]];
+        const l = Math.hypot(t[0] - f[0], t[2] - f[2]);
+        const c = points[q];
+        return [c[0] + (sign * half * -(t[2] - f[2])) / l, c[1], c[2] + (sign * half * (t[0] - f[0])) / l];
+      };
+      const [al, ar, bl, br] = [side(i, -1), side(i, 1), side(i + 1, -1), side(i + 1, 1)];
+      const up = (ar[2] - al[2]) * (br[0] - al[0]) - (ar[0] - al[0]) * (br[2] - al[2]) > 0;
+      pos.push(...(up ? [...al, ...ar, ...br, ...al, ...br, ...bl] : [...al, ...br, ...ar, ...al, ...bl, ...br]));
+    }
+    const g = new Geometry();
+    g.setAttribute('position', new Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    k.stone.push(join1(g, color));
+  };
+  for (const side of [-1, 1]) for (const way of [-1, 1]) {
+    const line: [number, number, number][] = [];
+    for (let a = 172; a >= 4; a -= 6) {
+      const d = slipAt(a);
+      line.push([side < 0 ? L - d : R + d, -0.02 - 1.1 * ramp(2.4, 9, d), way * a]);
+    }
+    strip(line, 3.1, 0x4a4a4c);
+    for (const o of [-1, 1]) strip(line.map(([x, y, z]) => [x + o * 2.75, y + 0.02, z] as [number, number, number]), 0.07, 0xf0f0ea);
+    const [bx, , bz] = line[Math.floor(line.length * 0.68)];
+    k.stone.push(box(9.5, 0.7, 7, bx, 4.2, bz, 0xf4f3ee), box(9.7, 0.3, 7.2, bx, 4.35, bz, 0x0b5a3a), box(1.3, 2.5, 2, bx + 4, -1.1, bz, PALE), box(1.3, 2.5, 2, bx - 4, -1.1, bz, PALE));
+    for (const o of [-4, 4]) k.metal.push(cylinder(0.14, 0.14, 5.4, bx + o, -1.2, bz + 2, STEEL, 8), cylinder(0.14, 0.14, 5.4, bx + o, -1.2, bz - 2, STEEL, 8));
+  }
+}
+
+/** A canal or stream passing under the road */
+function waterway(k: Kit): void {
+  k.add(new PlaneGeometry(1500, 21, 1, 3).rotateX(-Math.PI / 2).translate(MIDDLE, -2.5, 0), k.use.water);
+  for (const x of [L - 0.15, R + 0.15]) {
+    k.stone.push(box(0.5, 3.4, 27, x, -3.4, 0, 0x9e998e), box(0.36, 0.9, 27, x, 0, 0, PALE));
+    for (let i = -3; i <= 3; i++) k.stone.push(box(0.4, 0.92, 0.9, x, 0.005, i * 4, 0xe2a91c));
+  }
+}
+
+/** Sheds with saw-tooth or curved roofs, chimneys, water towers */
+function factories(k: Kit, seed: number, n: number): void {
+  const paint = [0xc9d2d6, 0xb9c4b4, 0xd8cfb8, 0x9fb2c0, 0xcdb7a0];
+  for (let i = 0; i < n * 2; i++) {
+    const side = i % 2 ? 1 : -1;
+    const h = (j: number) => hash(seed + i, j);
+    const x = (side < 0 ? L : R) + side * (72 + h(1) * 46);
+    const z = 110 - Math.floor(i / 2) * 72 - h(2) * 18;
+    const [w, l, tall] = [34 + h(3) * 16, 42 + h(4) * 12, 7 + h(5) * 4];
+    k.stone.push(box(w, tall, l, x, -1.3, z, paint[(seed + i) % 5]), box(w * 1.01, 1, l * 1.01, x, -1.3, z, 0x8a8f90));
+    if (h(6) < 0.6) for (let r = 0; r < 5; r++) k.stone.push(box(w, 2.6, l / 5.4, x, tall - 1.3, z - l / 2 + (r + 0.5) * (l / 5), 0x8f9ba1, 1, 0.12));
+    else k.stone.push(box(w * 1.03, 2.8, l * 1.02, x, tall - 1.3, z, 0x7f8b92, 0.25, 1));
+    k.stone.push(box(0.2, 4.4, 6, x - side * (w / 2 + 0.05), -1.2, z - 8, 0x3d5f7a), box(0.2, 4.4, 6, x - side * (w / 2 + 0.05), -1.2, z + 10, 0x3d5f7a));
+    if (h(7) < 0.45) {
+      const cx = x + side * (w / 2 + 6);
+      k.stone.push(drum(1, 1.8, 34, cx, -1, z, 0xb9785c, 12));
+      for (const y of [24, 29]) k.stone.push(drum(1.42, 1.5, 2, cx, y, z, 0xf0ebe0, 12));
+    } else if (h(7) < 0.75) {
+      const cx = x - side * (w / 2 + 5);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.metal.push(cylinder(0.12, 0.14, 13, cx + a * 1.5, -1.2, z + b * 1.5, STEEL, 6));
+      k.stone.push(drum(2.7, 2.7, 3.2, cx, 11.6, z, 0x4a7fa8, 14));
+    }
+    k.stone.push(box(0.25, 2.2, l + 16, x - side * (w / 2 + 11), -1.3, z, 0xc7bfae)); // boundary wall
+  }
+}
+
+/** Grand entrance and first rows of houses of a housing scheme */
+function societyGate(k: Kit, title: string, urdu: string, seed: number, cranes = false): void {
+  const x = R + 60;
+  const y = -1.3;
+  k.stone.push(box(56, 0.12, 9, x + 8, y, 0, 0x4d4d4f));
+  for (const z of [-9, 9]) k.stone.push(box(4.6, 15, 4.6, x, y, z, 0xe9e1cf), box(5.4, 0.8, 5.4, x, y + 15, z, 0xb99a5c), onion(1.7, x, y + 15.8, z, 0xf4f1e8), box(4.7, 0.5, 4.7, x, y + 5, z, 0xb99a5c));
+  k.stone.push(box(3, 3.6, 22, x, y + 10.4, 0, 0xe9e1cf), box(3.2, 0.5, 23, x, y + 14, 0, 0xb99a5c));
+  k.picture(pictureOf(1024, 190, (g) => {
+    g.fillStyle = '#14432f'; g.fillRect(0, 0, 1024, 190); g.fillStyle = '#f1dfae'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    fit(g, title, 512, 138, 960, 74, LATIN, 800); fit(g, urdu, 512, 50, 900, 58, URDU);
+  }), 17, 3.1, 0, 0, 0, 0).geometry.rotateY(-Math.PI / 2).translate(x - 1.65, y + 10.7, 0);
+  const paint = [0xf0ece2, 0xd9cbb0, 0xe4ddd0, 0xc9b7a0];
+  for (let i = 0; i < 26; i++) {
+    const h = (j: number) => hash(seed * 31 + i, j);
+    const bx = x + 34 + Math.floor(i / 2) % 4 * 21 + h(1) * 3;
+    const bz = (i % 2 ? 1 : -1) * (17 + Math.floor(i / 8) * 22);
+    const [w, t] = [12 + h(2) * 3, 6.4 + (h(3) < 0.3 ? 3.2 : 0)];
+    k.stone.push(box(w, t, 13, bx, y, bz, paint[i % 4]), box(w * 1.06, 0.3, 13.8, bx, y + t, bz, 0xb9ad98), box(w * 0.4, 2.4, 4, bx, y + t + 0.3, bz, paint[(i + 1) % 4]));
+    k.glass.push(box(0.12, 1.5, 3.4, bx - w / 2 - 0.05, y + 1, bz - 2.6, 0), box(0.12, 1.5, 3.4, bx - w / 2 - 0.05, y + 4.2, bz + 2.4, 0));
+  }
+  if (cranes) for (const [cx, cz, tall] of [[x + 95, -70, 46], [x + 70, 78, 38]]) {
+    k.stone.push(box(18, tall * 0.55, 16, cx + 14, y, cz, 0xbab4a8));
+    for (let f = 3; f < tall * 0.55; f += 3.4) k.stone.push(box(18.6, 0.35, 16.6, cx + 14, y + f, cz, 0x8e897e));
+    k.metal.push(box(1.3, tall, 1.3, cx, y, cz, 0xe0a81c), box(38, 1, 1, cx + 9, y + tall, cz, 0xe0a81c), box(3, 1.8, 1.6, cx - 8, y + tall - 1.6, cz, 0x6b7074), cylinder(0.04, 0.04, 16, cx + 22, y + tall - 16, cz, 0x333333, 4));
+    k.metal.push(bar([cx, y + tall + 5, cz], [cx + 26, y + tall + 1, cz], 0.07, 0.07, 0xe0a81c, 4), bar([cx, y + tall + 5, cz], [cx - 9, y + tall + 1, cz], 0.07, 0.07, 0xe0a81c, 4), box(0.6, 5, 0.6, cx, y + tall, cz, 0xe0a81c));
+  }
+}
+
+/** A single-engined delta-canard jet of the JF-17 kind, nose towards -z. */
+function fighter(k: Kit, x: number, y: number, z: number, turn: number, wheels: boolean, grey = 0x8f999f): void {
+  const parts: BufferGeometry[] = [];
+  parts.push(lathe([[0.001, 0], [0.12, 0.5], [0.42, 1.9], [0.62, 3.6], [0.74, 6.5], [0.78, 10], [0.62, 13.2], [0.5, 14]], 0, 0, 0, grey, 14).rotateX(Math.PI / 2).translate(0, 0, -7));
+  parts.push(ball(0.5, 0, 0.55, -3, 0x1c2a33, 0.9).scale(1, 1, 1).translate(0, 0, 0), box(1.9, 0.7, 3.4, 0, -0.45, -0.6, grey));
+  const plate = (pts: [number, number, number][], t: number) => {
+    const a = pts.map(([px, py, pz]) => [px, py + t, pz]);
+    const b = pts.map(([px, py, pz]) => [px, py - t, pz]);
+    const f = (q: number[][]) => [...q[0], ...q[1], ...q[2], ...q[0], ...q[2], ...q[3]];
+    const g = new Geometry();
+    const both = [...f(a), ...f([...a].reverse()), ...f(b), ...f([...b].reverse())];
+    g.setAttribute('position', new Float32BufferAttribute(both, 3));
+    g.computeVertexNormals();
+    return join1(g, grey);
+  };
+  for (const o of [-1, 1]) parts.push(plate([[o * 0.5, 0, -1.5], [o * 4.6, 0, 3], [o * 4.6, 0, 4.3], [o * 0.5, 0, 4.4]], 0.05), plate([[o * 0.5, 0, 5], [o * 2.4, 0, 6.6], [o * 2.4, 0, 7.4], [o * 0.5, 0, 7]], 0.04), cylinder(0.08, 0.08, 2.8, 0, 0, 0, 0xe8ebec, 6).rotateX(Math.PI / 2).translate(o * 4.65, 0, 2));
+  parts.push(plate([[0, 0, 0], [2.7, 0, 2.6], [2.7, 0, 3.9], [0, 0, 3.6]], 0.05).rotateZ(Math.PI / 2).translate(0, 0.6, 3.4));
+  parts.push(box(0.14, 0.7, 0.9, 0, 2.2, 6, 0x0b5a3a));
+  if (wheels) for (const [a, c] of [[0, -4], [-1, 1.8], [1, 1.8]]) parts.push(cylinder(0.06, 0.06, 1.3, a, -1.75, c, 0xdadada, 6), cylinder(0.3, 0.3, 0.2, 0, 0, 0, 0x161616, 10).rotateZ(Math.PI / 2).translate(a + 0.1, -1.55, c));
+  for (const g of parts) k.metal.push(g.rotateY(turn).translate(x, y, z));
+}
+/** The stretch where the air force practises landing on the motorway: markings, parked jets, and two coming over. */
+function airstrip(k: Kit): (s: number, time: number) => void {
+  const middle = (RUNWAY.from + RUNWAY.to) / 2;
+  const Z = (s: number) => middle - s;
+  for (const [s, dir] of [[RUNWAY.from + 40, 1], [RUNWAY.to - 40, -1]]) {
+    for (let i = 0; i < 10; i++) k.stone.push(box(0.75, 0.02, 24, -5 + i * 1.12, -0.005, Z(s + dir * 6), 0xe9e9e2));
+    for (let i = 0; i < 10; i++) k.stone.push(box(0.75, 0.02, 24, 9.4 + i * 1.12, -0.005, Z(s + dir * 6), 0xe9e9e2));
+  }
+  for (const s of [RUNWAY.from + 230, RUNWAY.to - 230]) for (const x of [-3.6, 3.6]) k.stone.push(box(1.5, 0.02, 30, x, -0.005, Z(s), 0xe9e9e2));
+  const pz = Z(RUNWAY.from + 470);
+  const px = L - 32;
+  k.stone.push(box(62, 0.07, 112, px, -0.09, pz, 0x77787a));
+  for (let i = 0; i < 3; i++) {
+    const z = pz + 34 - i * 30;
+    fighter(k, L - 26, 1.85, z, -Math.PI / 2 - 0.35, true, [0x8f999f, 0x9aa3a5, 0x7d8a80][i]);
+    // sun shelter behind each one
+    k.stone.push(box(17, 0.25, 15, L - 47, 6, z, 0x6b7a4f, 0.92, 1));
+    for (const [a, b] of [[-8, -7], [8, -7], [8, 7], [-8, 7]]) k.metal.push(cylinder(0.1, 0.1, 6, L - 47 + a, -0.1, z + b, STEEL, 6));
+  }
+  k.stone.push(box(2.3, 2.3, 7, L - 12, 0.5, pz + 47, 0x5b6b3f), box(2.2, 1.9, 1.9, L - 12, 0.5, pz + 41, 0x4f5e37)); // fuel bowser
+  for (const [a, b] of [[-1, -2], [1, -2], [-1, 2], [1, 2]]) k.stone.push(cylinder(0.5, 0.5, 0.35, 0, 0, 0, 0x161616, 10).rotateZ(Math.PI / 2).translate(L - 12 + a, 0.45, pz + 46 + b * 1.5));
+  k.metal.push(cylinder(0.07, 0.09, 7, L - 8, -0.1, pz - 50, STEEL, 6));
+  k.stone.push(bar([L - 8, 6.8, pz - 50], [L - 5.2, 6.3, pz - 50.8], 0.42, 0.2, 0xe2681c, 8));
+  mast(k, L - 58, pz + 52); mast(k, L - 58, pz - 52);
+
+  const flight = new Kit(k.use);
+  fighter(flight, 0, 0, 0, 0, false);
+  fighter(flight, -16, 2, 20, 0, false, 0x9aa3a5);
+  const jets = flight.finish();
+  k.group.add(jets);
+  const disposeOwn = k.dispose.bind(k);
+  k.dispose = () => { flight.dispose(); disposeOwn(); };
+  return (s) => {
+    // From behind you, low over the road, then climbing away, always at about twice your speed
+    const t = (s - (RUNWAY.from + 130)) / 260;
+    jets.visible = t > -0.6 && t < 1.6;
+    const far = s - 60 + (s - (RUNWAY.from + 130)) * 1.15;
+    jets.position.set(4, 17 + Math.max(0, t) ** 2 * 45, Z(far));
+    jets.rotation.set(0.05 + Math.max(0, Math.min(1, t)) * 0.16, 0, -0.06);
+  };
+}
+
+/** Rice fields standing in water, divided by low earth banks */
+function paddies(k: Kit, only: number): void {
+  for (const side of [only]) {
+    const X = (d: number) => (side < 0 ? L - d : R + d);
+    k.add(new PlaneGeometry(108, 166, 1, 8).rotateX(-Math.PI / 2).translate(X(78), -1.42, 0), k.use.lake);
+    for (const d of [26, 52, 78, 104, 130]) k.stone.push(box(0.7, 0.6, 168, X(d), -1.8, 0, 0x6f6040, 0.6, 1));
+    for (const z of [-83, -42, 0, 42, 83]) k.stone.push(box(106, 0.6, 0.7, X(78), -1.8, z, 0x6f6040, 1, 0.6));
+    // young rice in rows, and people planting it
+    for (let d = 27.5; d < 129; d += d < 60 ? 1.1 : 2.6) for (let z = -80; z < 70; z += 20.6) {
+      const plot = Math.floor((d - 26) / 26) * 7 + Math.floor((z + 84) / 41.5);
+      if (Math.abs((d - 26) % 26) < 1 || hash(plot + side * 40, 8) < 0.22) continue; // not planted yet
+      k.stone.push(box(d < 60 ? 0.26 : 0.8, 0.5, 19.4, X(d), -1.5, z + 9, hash(plot, 9) < 0.5 ? 0x6fa032 : 0x5b8c2a, 0.3, 1));
+    }
+    for (let i = 0; i < 5; i++) {
+      const [x, z] = [X(33 + i * 3.4 + hash(i, 5) * 2), 22 + hash(i, 6) * 14 + (side > 0 ? -50 : 0)];
+      const cloth = [0xb3345a, 0xd8a820, 0x2f74b0, 0xe8e4d8, 0x7a3f8f][i];
+      k.stone.push(bar([x, -1.6, z], [x, -0.75, z], 0.12, 0.16, cloth, 6), bar([x, -0.75, z], [x + 0.55, -0.6, z], 0.2, 0.17, cloth, 6), ball(0.15, x + 0.72, -0.62, z, 0x8a5a3c));
+    }
+  }
+}
+/** Steel grain silos beside a rice mill */
+function grainStores(k: Kit, x: number): void {
+  for (let i = 0; i < 6; i++) {
+    const [sx, sz] = [x + (i % 2) * 11, -Math.floor(i / 2) * 11];
+    k.metal.push(cylinder(4.6, 4.6, 14, sx, -1.4, sz, 0xc3c9cc, 18), cylinder(0.5, 4.7, 2.8, sx, 12.6, sz, 0xaab1b5, 18));
+    for (let y = 1; y < 12; y += 3.3) k.metal.push(cylinder(4.68, 4.68, 0.18, sx, y, sz, 0x9aa1a6, 18));
+  }
+  k.metal.push(box(1.4, 21, 1.4, x + 5.5, -1.4, 7.5, 0xa9b0b4), box(1.2, 0.8, 34, x + 5.5, 18, -10, 0xa9b0b4));
+  k.stone.push(box(24, 8, 17, x + 5, -1.4, 24, 0xd8cfb8), box(25, 2.6, 18, x + 5, 6.6, 24, 0x9c4a36, 1, 0.2));
+}
+
+/** Bhera, on the old road to India: narrow brick houses round Sher Shah Suri's mosque of 1540 */
+function bheraTown(k: Kit): void {
+  const mx = R + 92;
+  k.stone.push(box(44, 2.4, 38, mx, -1.4, 0, 0xa9785a));
+  mosque(k, mx, 1, -4, 1.9, 0xb86f4e, 0xf0ebe0);
+  for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.stone.push(drum(1.6, 1.8, 8, mx + a * 21, 1, b * 18, 0xb86f4e, 8), onion(1.5, mx + a * 21, 9, b * 18, 0xf0ebe0));
+  const brick = [0xa8654a, 0xb87a5a, 0x9c5f48, 0xc79a78, 0xd2b592];
+  for (let i = 0; i < 60; i++) {
+    const h = (j: number) => hash(i + 70, j);
+    const left = i % 5 === 0;
+    const d = 62 + h(1) * 105;
+    const z = 95 - h(2) * 190;
+    if (!left && Math.abs(d - 92) < 32 && Math.abs(z) < 29) continue;
+    const x = left ? L - d - 20 : R + d;
+    const [w, t, l] = [7 + h(3) * 4, 5 + h(4) ** 2 * 7, 7 + h(5) * 5];
+    k.stone.push(box(w, t, l, x, -1.4, z, brick[i % 5]), box(w * 1.05, 0.3, l * 1.05, x, t - 1.4, z, 0xd9c8a8), box(w * 0.45, 2.4, l * 0.5, x, t - 1.1, z, brick[(i + 2) % 5]));
+    const face = x + (left ? 1 : -1) * (w / 2 + 0.03);
+    for (let f = 1.2; f < t - 1.5; f += 3) for (const o of [-0.28, 0.28]) k.stone.push(box(0.12, 1.4, 0.9, face, f - 0.8, z + o * l, 0x2f5f4a));
+  }
+}
+
+/** The Khushab line on its bridge over the road, with a green Pakistan Railways train crossing */
+function trainLine(k: Kit): (s: number, time: number) => void {
+  const y = 6.6;
+  for (const x of [L - 3, MIDDLE, R + 3]) k.stone.push(box(1.6, y + 1, 6.4, x, -1.4, 0, 0xa8a398));
+  for (const o of [-2.6, 2.6]) {
+    k.metal.push(box(R - L + 8, 0.35, 0.35, MIDDLE, y - 0.4, o, 0x6b3f2a), box(R - L + 8, 0.3, 0.3, MIDDLE, y + 2.4, o, 0x6b3f2a));
+    for (let i = 0; i < 12; i++) { const a = L - 4 + i * 3.35; k.metal.push(bar([a, i % 2 ? y - 0.2 : y + 2.5, o], [a + 3.35, i % 2 ? y + 2.5 : y - 0.2, o], 0.11, 0.11, 0x6b3f2a, 4)); }
+  }
+  k.stone.push(box(R - L + 8, 0.5, 5.4, MIDDLE, y - 0.75, 0, 0x5a5550));
+  // embankment falling away on both sides
+  for (const side of [-1, 1]) for (let i = 0; i < 40; i++) {
+    const x = (side < 0 ? L - 4 : R + 4) + side * (i * 8 + 4);
+    for (let j = 0; j < 3; j++) { // scrub, sitting on the slope: it drops 0.9 m for every metre out
+      const out = 5 + hash(i * 3 + j, 62 + side) * 6.5;
+      if (hash(i * 3 + j, 60 + side) < 0.75) k.stone.push(ball(0.5 + hash(i * 3 + j, 61) * 0.9, x + (hash(i * 3 + j, 65) - 0.5) * 8, y - 0.45 - (out - 3) * 0.9, out, [0x6d6b3a, 0x747044, 0x5f6436][(i + j) % 3], 0.55));
+    }
+    const g = new Geometry();
+    const [t, b, x0, x1] = [3, 12, x - 4, x + 4];
+    const q = (a: number[], c: number[], d: number[], e: number[]) => [...a, ...c, ...d, ...a, ...d, ...e];
+    g.setAttribute('position', new Float32BufferAttribute([
+      ...q([x0, y - 0.3, t], [x1, y - 0.3, t], [x1, y - 0.3, -t], [x0, y - 0.3, -t]),
+      ...q([x0, -1.8, b], [x1, -1.8, b], [x1, y - 0.3, t], [x0, y - 0.3, t]),
+      ...q([x1, -1.8, -b], [x0, -1.8, -b], [x0, y - 0.3, -t], [x1, y - 0.3, -t]),
+    ], 3));
+    g.computeVertexNormals();
+    k.stone.push(join1(g, [0x8a7a58, 0x7f7350, 0x86784f, 0x76704a, 0x90805e][Math.floor(hash(i, 64 + side) * 5)]));
+    if (i === 0) k.stone.push(box(0.6, y + 1.2, 7, side < 0 ? L - 4 : R + 4, -1.6, 0, 0x9e998e));
+  }
+  for (const o of [-0.8, 0.8]) k.metal.push(box(640, 0.16, 0.09, MIDDLE, y - 0.26, o, 0x7a6f66));
+  const cars = new Kit(k.use);
+  for (let i = 0; i < 7; i++) {
+    const x = i * 21;
+    if (i === 0) {
+      cars.stone.push(box(18, 3.1, 2.9, x, 1.1, 0, 0x1d5c3a), box(18.05, 0.5, 2.95, x, 2, 0, 0xe2b22a), box(3, 0.9, 2.7, x - 5.4, 4.2, 0, 0x1d5c3a));
+      cars.glass.push(box(0.1, 1, 2.2, x - 9.02, 2.9, 0, 0));
+    } else {
+      cars.stone.push(box(19.6, 3.1, 2.9, x, 1.1, 0, 0x2f7f55), box(19.65, 0.55, 2.95, x, 3.5, 0, 0xe8dcb4), box(19.4, 0.35, 2.5, x, 4.2, 0, 0xbfc4c6));
+      cars.glass.push(box(16.5, 0.85, 2.98, x, 2.35, 0, 0));
+    }
+    for (const o of [-6.5, 6.5]) cars.stone.push(box(3, 0.9, 2.2, x + o, 0.2, 0, 0x26282a));
+  }
+  const train = cars.finish();
+  k.group.add(train);
+  const disposeOwn = k.dispose.bind(k);
+  k.dispose = () => { cars.dispose(); disposeOwn(); };
+  return (_, time) => { train.position.set(300 - ((time * 15) % 760), y - 0.25, 0); };
 }
 
 /** Tall floodlight mast */
@@ -443,12 +703,8 @@ function oilField(k: Kit): (s: number, time: number) => void {
   return (_, time) => { for (const b of beams) b.rotation.x = Math.sin(time * 1.3 + b.userData.phase) * 0.3; };
 }
 
-function kallarKahar(k: Kit): (s: number, time: number) => void {
-  const Z = (s: number) => LAKE.s - s; // along the road, from the lake's middle
-  const ground = (x: number, z: number) => height(x, LAKE.s - z);
+function boatsOnLake(k: Kit): (s: number, time: number) => void {
   const water = LAKE.level;
-  k.add(new PlaneGeometry(LAKE.rd * 2.7, LAKE.rs * 2.5, 1, 24).rotateX(-Math.PI / 2).translate(L - LAKE.d, water, 0), k.use.lake);
-
   // Swan pedal boats and canopied motor boats, slowly crossing
   const boats: Object3D[] = [];
   const kits: Kit[] = [];
@@ -467,8 +723,25 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
     k.group.add(g); boats.push(g); kits.push(b);
   }
 
+  const disposeOwn = k.dispose.bind(k);
+  k.dispose = () => { kits.forEach((b) => b.dispose()); disposeOwn(); };
+  return (_, time) => {
+    for (const b of boats) {
+      const d = b.userData as { x: number; z: number; a: number; i: number };
+      const t = time * (d.i % 3 ? 0.035 : 0.09) + d.a;
+      b.position.set(d.x + Math.cos(t) * 16, water + 0.12 + Math.sin(time * 1.4 + d.i) * 0.04, d.z + Math.sin(t) * 22);
+      b.rotation.y = -Math.atan2(Math.cos(t) * 22, -Math.sin(t) * 16) - Math.PI / 2;
+    }
+  };
+}
+const lakeZ = (s: number) => LAKE.s - s;
+const lakeGround = (x: number, z: number) => height(x, LAKE.s - z);
+/** The lake itself, its garden, the jetty and Babur's throne */
+function lakeShore(k: Kit): void {
+  const [Z, ground, water] = [lakeZ, lakeGround, LAKE.level];
+  k.add(new PlaneGeometry(LAKE.rd * 2.7, LAKE.rs * 2.5, 1, 24).rotateX(-Math.PI / 2).translate(L - LAKE.d, water, 0), k.use.lake);
   // Jetty and the boat club on the near shore
-  const jz = Z(at(7730));
+  const jz = Z(kk(7730));
   k.stone.push(box(26, 0.25, 2.6, L - 47, water + 0.75, jz, 0x8a6a48), box(9, 0.25, 9, L - 62, water + 0.75, jz, 0x8a6a48));
   for (let i = 0; i < 9; i++) for (const o of [-1.1, 1.1]) k.stone.push(cylinder(0.1, 0.1, 3.2, L - 36 - i * 3, water - 1.4, jz + o, 0x5f4a36, 6));
   k.stone.push(drum(3.4, 3.4, 0.2, L - 62, water + 3.7, jz, 0x9c4a36, 8), lathe([[4.2, 0], [0.2, 1.9], [0.001, 2]], L - 62, water + 3.9, jz, 0x9c4a36, 8));
@@ -477,7 +750,7 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
   // Lakeside garden: palms, a wall walk and white lamps
   for (let i = 0; i < 17; i++) {
     const x = L - 19 - hash(i, 7) * 12;
-    const z = Z(at(7655)) - i * 15.5;
+    const z = Z(kk(7655)) - i * 15.5;
     k.stone.push(...palm(x, ground(x, z) - 0.2, z, 6 + hash(i, 8) * 4.5, i * 1.37));
   }
   for (let z = -170; z < 130; z += 6) {
@@ -489,11 +762,15 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
 
   // Takht-e-Babri: the stone throne cut for Babur in 1519, on its rock among trees
   const tx = L - 15;
-  const tz = Z(at(7640));
+  const tz = Z(kk(7640));
   const ty = ground(tx, tz) - 0.4;
   k.stone.push(drum(5.6, 7, 2, tx, ty, tz, 0xa89a80, 9), box(5.4, 0.7, 4.4, tx, ty + 2, tz, 0xbdb096), box(3.6, 0.7, 3, tx, ty + 2.7, tz - 0.3, 0xc7bba2), box(3.4, 1.5, 0.6, tx, ty + 3.4, tz - 1.6, 0xb5a88e));
   for (let i = 0; i < 6; i++) k.stone.push(box(1.7, 0.36, 0.5, tx, ty + 0.3 + i * 0.36, tz + 5.4 - i * 0.55, 0xc7bba2));
 
+  nameBoard(k, { name: 'Takht-e-Babri', urdu: 'تخت بابری' }, tz + 9, '#6b3f1d');
+}
+function lakeTown(k: Kit): void {
+  const [Z, ground] = [lakeZ, lakeGround];
   // The town climbing the far shore, packed and pastel, with its mosque
   const paint = [0xe3d9c4, 0xcfa98a, 0xd9c9b0, 0xb98f73, 0xe8e4d8, 0xa8c0c4, 0xd8b8a0];
   for (let i = 0; i < 74; i++) {
@@ -510,7 +787,7 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
   // TDCP resort: long white blocks with red roofs at the south end
   for (let i = 0; i < 4; i++) {
     const x = L - 118 - i * 27;
-    const z = Z(at(7575)) + (i % 2) * 8;
+    const z = Z(kk(7575)) + (i % 2) * 8;
     const y = ground(x, z) - 1;
     k.stone.push(box(21, 7.5, 11, x, y, z, 0xf0ebdf), box(22.5, 0.5, 13, x, y + 7.5, z, 0x9c4a36, 1, 1), box(20, 2, 7, x, y + 8, z, 0x9c4a36, 0.9, 0.15));
     k.glass.push(box(18, 1.7, 0.12, x, y + 2, z - 5.5, 0), box(18, 1.7, 0.12, x, y + 5, z - 5.5, 0));
@@ -518,7 +795,7 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
 
   // The darbar with its green dome, up on the hill to the right, and a stair of flags
   const sx = R + 58;
-  const sz = Z(at(7850));
+  const sz = Z(kk(7850));
   const sy = ground(sx, sz) - 1.5;
   k.stone.push(box(26, 3, 24, sx, sy - 1, sz, 0xb9ae98), box(13, 7, 13, sx, sy + 2, sz, 0xf6f3ea), box(14, 0.7, 14, sx, sy + 9, sz, 0x2f7f55), drum(4.9, 4.9, 1.7, sx, sy + 9.7, sz, 0xf6f3ea), onion(5.3, sx, sy + 11.2, sz, 0x1f7a4a));
   for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) minaret(k, sx + a * 11.5, sy + 2, sz + b * 10.5, 13, 0.8, 0xf6f3ea, 0x1f7a4a);
@@ -532,22 +809,10 @@ function kallarKahar(k: Kit): (s: number, time: number) => void {
 
   // Peacocks on the verge
   [[L - 4.2, 7668], [L - 5.6, 7674], [L - 4.6, 7842], [L - 6.4, 7850], [R + 3.6, 7760]].forEach(([x, s], i) => {
-    const z = Z(at(s));
+    const z = Z(kk(s));
     const y = ground(x, z);
     k.stone.push(...peacock(x, y, z, i % 2 === 0, hash(i, 31) * 6.28));
   });
-  nameBoard(k, { name: 'Takht-e-Babri', urdu: 'تخت بابری' }, tz + 9, '#6b3f1d');
-
-  const disposeOwn = k.dispose.bind(k);
-  k.dispose = () => { kits.forEach((b) => b.dispose()); disposeOwn(); };
-  return (_, time) => {
-    for (const b of boats) {
-      const d = b.userData as { x: number; z: number; a: number; i: number };
-      const t = time * (d.i % 3 ? 0.035 : 0.09) + d.a;
-      b.position.set(d.x + Math.cos(t) * 16, water + 0.12 + Math.sin(time * 1.4 + d.i) * 0.04, d.z + Math.sin(t) * 22);
-      b.rotation.y = -Math.atan2(Math.cos(t) * 22, -Math.sin(t) * 16) - Math.PI / 2;
-    }
-  };
 }
 /** A peacock, with its tail fanned or trailing behind it. */
 function peacock(x: number, y: number, z: number, fan: boolean, turn: number): BufferGeometry[] {
@@ -625,7 +890,7 @@ export function landmarks(): Landmark[] {
   add(560, (k) => { gantry(k, 0, null, '', 360); });
   for (const r of RIVERS) {
     add((r.from + r.to) / 2, (k) => riverCrossing(k, r.from, r.to, r.id !== 'jhelum'), 860, (r.to - r.from) / 2 + (r.id === 'ravi' ? 170 : 60));
-    if (r.from > 0) add(r.from - 40, (k) => nameBoard(k, r, 0, '#1b4f9c'));
+    if (r.from > 0) add(r.from - 40, (k) => nameBoard(k, r, 0, '#1b4f9c'), 420);
   }
   const ravi = place('raviToll');
   add(ravi.s, (k) => {
@@ -635,35 +900,61 @@ export function landmarks(): Landmark[] {
     block(k, L - 62, -34, 26, 5, 12, 0xd9d2c2);
     nameBoard(k, { name: 'M-Tag Registration', urdu: 'ایم ٹیگ رجسٹریشن' }, -24, '#1b4f9c', L - 48);
   }, 860, 300);
-  add(at(7057.5), viaduct, 860, 110);
-  let n = 3;
-  for (const p of PLACES) {
-    if (p.kind !== 'exit' && p.kind !== 'junction') continue;
+  add(kk(7057.5), viaduct, 860, 110);
+  for (const p of EXITS) {
     const short = { name: p.name.replace(/ \(.*/, ''), urdu: p.urdu };
-    add(p.s, (k) => overpass(k, 0, p.kind === 'junction' ? 13 : 9), 860, 90);
-    add(p.s - 190, (k) => gantry(k, 0, short, 'Exit 1 km', Math.round(375 - realKm(p.s - 190))));
-    add(p.s - 30, (k) => gantry(k, 0, short, `Exit ${n++}`, 0));
-    add(p.s + 110, (k) => distances(k, 0, p.s + 110));
+    const deck = p.kind === 'junction' ? 13 : 9;
+    add(p.s, (k) => overpass(k, 0, deck), 860, 90);
+    add(p.s, slipRoads, 640, 190);
+    add(p.s - 225, (k) => gantry(k, 0, short, 'Exit 1 km', Math.round(place('islamabad').km - realKm(p.s - 225))), 560);
+    add(p.s - 30, (k) => gantry(k, 0, short, p.exit, 0), 560);
+    add(p.s + 185, (k) => distances(k, 0, p.s + 185), 420);
   }
   add(place('hiran').s, hiranMinar, 860, 150);
-  add(place('hiran').s - 120, (k) => nameBoard(k, place('hiran'), 0, '#6b3f1d'));
+  add(place('hiran').s - 120, (k) => nameBoard(k, place('hiran'), 0, '#6b3f1d'), 420);
   for (const p of PLACES) if (p.kind === 'service') {
     add(p.s, (k) => serviceArea(k, p), 860, 190);
-    add(p.s - 300, (k) => nameBoard(k, { name: `${p.name.replace(' Service Area', '')} Services 1 km`, urdu: p.urdu }, 0, '#1b4f9c'));
+    add(p.s - 300, (k) => nameBoard(k, { name: `${p.name.replace(' Service Area', '')} Services 1 km`, urdu: p.urdu }, 0, '#1b4f9c'), 420);
   }
-  for (const s of [1130, 1950, 3250, 4100, 5300, 8680, 9330]) add(at(s), (k) => speedSign(k, 0, '120'));
-  for (const s of [2420, 4480, 8970]) add(at(s), (k) => overpass(k, 0, 6), 860, 90); // village crossings
-  add(at(6060), (k) => { nameBoard(k, place('saltRange'), 0, '#6b3f1d'); });
-  add(at(6130), (k) => speedSign(k, 0, 'STEEP\nCLIMB', true));
-  add(at(6230), (k) => speedSign(k, 0, '80'));
-  add(at(6390), (k) => speedSign(k, 0, 'SHARP\nBENDS', true));
-  for (const [a, b, right] of [[6440, 6580, false], [6670, 6820, true], [6890, 7000, false], [7050, 7150, true], [7340, 7460, false], [7510, 7650, true]] as const) add(at((a + b) / 2), (k) => chevrons(k, at(a) - at((a + b) / 2), at(b) - at((a + b) / 2), right));
-  add(at(7180), (k) => speedSign(k, 0, 'LOW\nGEAR', true));
-  add(at(7270), (k) => nameBoard(k, place('kallarKahar'), 0, '#6b3f1d'));
-  add(LAKE.s, kallarKahar, 860, 280);
+  for (const s of [1240, 3880, 5260, 6600, 8600, 10250, 12000, 16420, 17800, 18900]) add(at(s), (k) => speedSign(k, 0, '120'), 420);
+  for (const s of [1700, 4250, 7950, 10330]) add(at(s), (k) => overpass(k, 0, 6), 860, 90); // village crossings
+  for (const [i, s] of CANALS.entries()) {
+    add(s, waterway, 860, 40);
+    if (i < 2) add(s - 45, (k) => nameBoard(k, i ? { name: 'Lower Jhelum Canal', urdu: 'نہر لوئر جہلم' } : { name: 'Degh Nala', urdu: 'ڈیک نالہ' }, 0, '#1b4f9c'), 420);
+  }
+  // Lahore's industrial edge, the paper mills near Sheikhupura, grain stores in rice country
+  add(at(1180), (k) => factories(k, 1, 4), 860, 150);
+  add(at(1900), (k) => factories(k, 9, 3), 860, 120);
+  add(at(3760), (k) => { factories(k, 17, 4); nameBoard(k, { name: 'Industrial Estate', urdu: 'صنعتی علاقہ' }, 70, '#1b4f9c'); }, 860, 150);
+  add(at(980), (k) => societyGate(k, 'RAVI GARDENS', 'راوی گارڈنز', 5), 860, 170);
+  add((RUNWAY.from + RUNWAY.to) / 2, airstrip, 860, 520);
+  add(RUNWAY.from - 60, (k) => nameBoard(k, { name: 'Emergency Runway', urdu: 'ہنگامی رن وے' }, 0, '#1b4f9c'), 420);
+  for (const s of PADDIES) for (const side of [-1, 1]) add(s, (k) => paddies(k, side), 560, 110);
+  add(at(5300), (k) => grainStores(k, L - 150), 860, 60);
+  add(at(6800), (k) => grainStores(k, R + 150), 860, 60);
+  add(GROVES.from - 30, (k) => nameBoard(k, { name: 'Sargodha: Land of Kinnow', urdu: 'سرگودھا، کینو کا دیس' }, 0, '#c4660f'), 420);
+  add(at(10845), bheraTown, 860, 100);
+  add(at(10705), (k) => nameBoard(k, { name: 'Bhera Old City', urdu: 'قدیم شہر بھیرہ' }, 0, '#6b3f1d'), 420);
+  add(RAILWAY, trainLine, 860, 60);
+  add(at(12180), (k) => nameBoard(k, { name: 'Khewra Salt Mine', urdu: 'کھیوڑہ نمک کی کان' }, 0, '#6b3f1d'), 420);
+  add(at(14900), (k) => nameBoard(k, { name: 'Katas Raj Temples', urdu: 'کٹاس راج' }, 0, '#6b3f1d'), 420);
+  add(at(18640), (k) => societyGate(k, 'CAPITAL SMART CITY', 'کیپیٹل سمارٹ سٹی', 9, true), 860, 170);
+  add(at(18700), (k) => nameBoard(k, { name: 'Khairi Murat National Park', urdu: 'کھیری مورت نیشنل پارک' }, 0, '#6b3f1d'), 420);
+  add(kk(6060), (k) => { nameBoard(k, place('saltRange'), 0, '#6b3f1d'); }, 420);
+  add(kk(6130), (k) => speedSign(k, 0, 'STEEP\nCLIMB', true), 420);
+  add(kk(6230), (k) => speedSign(k, 0, '80'), 420);
+  add(kk(6390), (k) => speedSign(k, 0, 'SHARP\nBENDS', true), 420);
+  const bends: [number, number, boolean][] = [...([[6440, 6580, false], [6670, 6820, true], [6890, 7000, false], [7050, 7150, true], [7340, 7460, false], [7510, 7650, true]] as [number, number, boolean][]).map(([a, b, r]): [number, number, boolean] => [kk(a), kk(b), r]),
+    [at(15210), at(15370), false], [at(15560), at(15720), true], [at(16200), at(16340), false], [at(18710), at(18850), true], [at(19400), at(19540), false]];
+  for (const [a, b, right] of bends) add((a + b) / 2, (k) => chevrons(k, a - (a + b) / 2, b - (a + b) / 2, right));
+  add(kk(7180), (k) => speedSign(k, 0, 'LOW\nGEAR', true), 420);
+  add(kk(7270), (k) => nameBoard(k, place('kallarKahar'), 0, '#6b3f1d'), 420);
+  add(LAKE.s, lakeShore, 860, 280);
+  add(LAKE.s, lakeTown, 860, 280);
+  add(LAKE.s, boatsOnLake, 700, 280);
   add(place('balkasar').s + 90, oilField, 800, 130);
   add(place('airport').s, airport, 860, 230);
-  add(at(9700), (k) => welcome(k, 0, 'WELCOME TO ISLAMABAD', 'اسلام آباد میں خوش آمدید'));
+  add(at(19690), (k) => welcome(k, 0, 'WELCOME TO ISLAMABAD', 'اسلام آباد میں خوش آمدید'));
   const isb = place('islamabad');
   add(isb.s, (k) => tollPlaza(k, { plaza: PLAZAS[1], lanes, left: L, right: R, title: 'ISLAMABAD MOTORWAYS TOLL PLAZA M-2', urdu: isb.urdu, roof: 'ribs', color: '#0b5a3a', lamps: LAMPS.motorway }), 860, 260);
   add(isb.s, islamabad, 860, 700);

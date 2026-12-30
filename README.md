@@ -123,18 +123,23 @@ how long they indicate, how much warning they give you, how closely they follow 
 
 ## The motorway: Lahore to Islamabad
 
-The real M-2 is about 375 km. In the game it is **10 km, because 5 minutes at 120 km/h is 10 km**
-(120 km/h = 2 km a minute). One game kilometre stands for about 37 real ones. Reaching Islamabad ends the drive with a bonus,
-and your fastest time is remembered.
+The real M-2 is about 350 km from toll to toll. In the game it is **20 km: 10 minutes at a steady 120 km/h**.
+One game kilometre stands for about 17 real ones. Reaching Islamabad ends the drive with a bonus, and your fastest time is remembered.
 
-On the way: Minar-e-Pakistan and Badshahi Mosque, River Ravi, Ravi Toll Plaza, Sheikhupura, Hiran Minar, the service areas,
-Chenab and Jhelum, the Salt Range, Kallar Kahar Lake, Balkasar's oil pumps, Islamabad Airport, Islamabad Toll Plaza and Faisal Mosque.
-The order is real, the distances are approximate, and the monuments stand much closer to the road than they really do.
+The exits, their numbers, the rivers, the service areas and the main bends are in the order Google Maps shows them. On the way:
+
+- **Punjab:** Minar-e-Pakistan and Badshahi Mosque, the Ravi, Faizpur (M-3), Kala Shah Kaku, Degh Nala, the emergency runway where air force jets have landed,
+  Sheikhupura's factories, Hiran Minar, rice fields, Sukheki, Pindi Bhattian (M-4), the Chenab, kinnow groves, Bhera, the Jhelum, the railway and Lilla.
+- **Salt Range:** the climb, the tight loops, the bridge on tall piers, Kallar Kahar Lake and its services.
+- **Potohar:** Balkasar's oil pumps, the Soan, Chakri, Capital Smart City, the Khairi Murat ridge, Islamabad Airport, Islamabad Toll Plaza and Faisal Mosque.
+
+Distances are squeezed, monuments stand much closer to the road than they really do, and interchanges are simplified.
+The kinnow groves, Bhera's mosque, the exact spot of the runway and the railway passing *over* the road were not checked against a source.
 
 | What you want | What to change in `src/config.ts` |
 |---|---|
 | A longer or shorter drive | `m2.lengthKm` |
-| Sharper or gentler bends in the hills, and out of the toll plaza | `m2.saltRangeBends` (1 = like the map, 0 = straight; above about 1.2 the land starts to fold) |
+| Sharper or gentler bends, everywhere on the road | `m2.saltRangeBends` (1 = like the map, 0 = straight; above about 1.2 the land starts to fold) |
 | A steeper climb to Kallar Kahar | `m2.saltRangeClimb` |
 | Steeper hills elsewhere | `m2.hillRadius` (smaller = steeper) |
 | A smoother game on a slow phone | in `graphics`: `reflections`, `shadows`, then `grass` and `trees` |
@@ -164,6 +169,19 @@ Other game modes can turn this off: `new Game(..., { respawn: false })`.
 | Longer or shorter untouchable time, or crashes that end the run | `tune.respawn` |
 | A fuller or emptier queue, slower cash lanes | `tune.toll` |
 
+## Steering in bends and the camera
+
+Bends push the car outwards, more the faster you go, so you have to steer through them. In the chase view the camera moves sideways with the car.
+
+| What you want | What to change in `src/config.ts` |
+|---|---|
+| Less or more steering needed in bends | `driving.curvePull` (0 = the car follows the road by itself) |
+| The body rocks or leans too much or too little | `rollover.rocking`, `rollover.bendLean` |
+| A buzz at high speed, for drama | `camera.speedShake` (0 = none) |
+| Shake from crashes and potholes | `camera.shake` |
+| How much and how softly the camera reacts to gas and brake | `camera.pedalMove`, `camera.pedalEase` |
+| Sky and far hills swing round in bends | `graphics.skyTurn` (0 = still) |
+
 ## Map, dashboards and odometers
 
 The map (bottom left) shows the road's true shape ahead. Each car has its own dashboard (bottom right), and its total distance is kept
@@ -175,7 +193,7 @@ Colours, layouts and scales are under `dashboards` in `src/config.ts`; sizes are
 
 ## Size and speed
 
-Measured on an Apple M1 (8 GB) at 1637 x 1297: about 11 to 13 ms to draw a frame, so 60 frames a second. 440,000 to 580,000 triangles, 115 to 170 draw calls.
+Measured on an Apple M1 (8 GB) at 1637 x 1297: about 11 to 16 ms to draw a frame, so 60 frames a second. Up to 715,000 triangles and about 235 draw calls on the motorway.
 
 | | |
 |---|---|

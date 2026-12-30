@@ -13,7 +13,7 @@ export const tune = {
   driving: {
     startKmh: 0, // speed when a run begins; 0 = standing in the queue at the toll plaza
     coastDrag: 1.6, // slowing down when no pedal is pressed
-    curvePull: 0.25, // how much bends push you outwards; 0 = not at all
+    curvePull: 0.75, // how much you must steer in bends; 0 = the car follows the road by itself, higher = it runs wide sooner
   },
 
   /** BODY ROLL AND ROLLING OVER: swerving quickly from side to side makes the body sway more and more */
@@ -27,6 +27,8 @@ export const tune = {
     recoverTime: 0.7, // seconds to settle back if you straighten up in time
     liftDegrees: 28, // how far the car lifts before the point of no return
     looseness: 0.5, // how vague the steering gets when the car is unstable
+    rocking: 0.35, // how much you see the body rock in normal driving; it always rocks fully when about to roll
+    bendLean: 0.5, // how much the body leans outwards in a bend
   },
 
   /** CAMERA */
@@ -38,9 +40,12 @@ export const tune = {
     fov: 58, // field of view in degrees; wider = more road, feels faster
     fovAtSpeed: 20, // extra field of view added at high speed
     highSpeedKmh: 200, // the speed that counts as "high" for the line above
-    sideFollow: 0.86, // 1 = locked behind the car, 0 = stays mid-road
-    sideLag: 9, // lower = camera trails more when you steer
-    shake: 1, // 0 = none
+    sideFollow: 0.86, // high view only: 1 = locked above the car, 0 = stays mid-road
+    sideLag: 9, // high view only: lower = camera trails more when you steer
+    shake: 0.8, // shake from crashes, scrapes and potholes; 0 = none
+    speedShake: 0, // constant buzz at high speed; 1 = strong
+    pedalMove: 0.02, // how far the camera drifts back when you accelerate and closer when you brake; 0 = fixed
+    pedalEase: 0.35, // seconds it takes to do so; higher = softer
   },
 
   /** TRAFFIC: how much there is, and how drivers behave */
@@ -320,11 +325,11 @@ export const roadTuning = {
   },
 };
 
-/** THE M-2 DRIVE, LAHORE TO ISLAMABAD (really about 375 km) */
+/** THE M-2 DRIVE, LAHORE TO ISLAMABAD (really about 350 km) */
 export const m2 = {
-  lengthKm: 10, // 5 minutes at a steady 120 km/h: 120 / 60 * 5 = 10
-  plainsBendRadius: 1500, // sharpest bend in Punjab, metres
-  saltRangeBends: 1, // how tight the Salt Range and the curved way out of the toll plaza are; 0 = straight, 1.2 = tighter
+  lengthKm: 20, // 10 minutes at a steady 120 km/h, which is 2 km a minute
+  plainsBendRadius: 1500, // small wiggles on top of the real bends, metres; smaller = more wiggly
+  saltRangeBends: 1, // how tight all the real bends are, in the Salt Range and elsewhere; 0 = straight, 1.2 = tighter
   saltRangeClimb: 1, // how steep it climbs to Kallar Kahar
   hillRadius: 5200, // smaller = steeper crests
   arriveBonus: 5000, // points for reaching Islamabad
@@ -340,6 +345,7 @@ export const graphics = {
   grass: 1, // 0 = none, 1 = normal, 2 = twice as thick
   trees: 1,
   haze: 1, // 0 = crystal clear, 2 = smoggy
+  skyTurn: 0, // 0 = sky and far hills stay still in bends, 1 = they swing round as in real life
   sunlight: 1,
 };
 

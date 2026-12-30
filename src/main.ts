@@ -149,7 +149,7 @@ function setState(next: typeof state): void {
     ui.result.textContent = `Score ${score.toLocaleString()}   Best ${Math.max(score, best).toLocaleString()}\n`
       + `${(game.player.s / 1000).toFixed(1)} km, ${game.nearMisses} near misses, ${game.crashes} ${game.crashes === 1 ? 'crash' : 'crashes'}`;
     if (game.arrived) {
-      const timeKey = `time:${game.map.id}`;
+      const timeKey = `time:${game.map.id}:${m2.lengthKm}`; // a time only counts for the same length
       const fastest = Math.min(game.time, Number(localStorage.getItem(timeKey) ?? Infinity));
       localStorage.setItem(timeKey, String(fastest));
       ui.result.textContent += `\nLahore to Islamabad in ${clockText(game.time)}   Fastest ${clockText(fastest)}`;

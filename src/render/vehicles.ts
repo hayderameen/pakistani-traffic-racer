@@ -54,6 +54,8 @@ export class VehicleView {
   private tumble = 0;
   private rest = 0; // angle it finally lies at
   private pitch = 0;
+  private pitchSoon = 0;
+  private corner = 0;
   private spin = 0;
   private wheelTurn = 0;
   private shadowTexture = softShadow();
@@ -220,11 +222,15 @@ export class VehicleView {
     const p = game.player;
     const roll = tune.rollover;
     const ease = 1 - Math.exp(-9 * dt);
-    this.pitch += (p.accel * 0.0028 * p.car.tune.bodyRoll - this.pitch) * ease;
+    const soft = p.v < 0.1 && p.accel < 0 ? 0 : p.accel; // standing still with the brake on
+    this.pitchSoon += (soft * 0.0028 * p.car.tune.bodyRoll - this.pitchSoon) * ease;
+    this.pitch += (this.pitchSoon - this.pitch) * ease;
+    this.corner += (Math.max(-9, Math.min(9, p.corner)) - this.corner) * (1 - Math.exp(-4 * dt));
     if (game.crashed && !game.rolled) this.spin += game.crashSpin * p.v * 0.11 * dt;
 
     // Body leaning on its springs while all four wheels stay down
-    const lean = Math.max(-0.2, Math.min(0.2, p.lean * 0.085));
+    const rock = roll.rocking + (1 - roll.rocking) * Math.min(1, Math.max(0, p.instability * 1.6 - 0.6));
+    const lean = Math.max(-0.2, Math.min(0.2, p.lean * 0.085 * rock + this.corner * 0.009 * roll.bendLean * p.car.tune.bodyRoll));
     this.shell.rotation.set(this.pitch - Math.max(-0.09, Math.min(0.09, p.dive)), 0, lean);
     this.shell.position.y = Math.max(-0.07, Math.min(0.16, p.heave));
     this.shell.position.x = -Math.sin(lean) * 0.35; // leans about a point near the axles
@@ -260,7 +266,7 @@ export class VehicleView {
   }
 
   resetCar(): void {
-    this.spin = this.pitch = this.tilt = this.tumble = this.rest = 0;
+    this.spin = this.corner = this.pitchSoon = this.pitch = this.tilt = this.tumble = this.rest = 0;
   }
 
   dispose(): void {

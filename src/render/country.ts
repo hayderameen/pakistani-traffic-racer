@@ -242,7 +242,7 @@ export class Country {
     clock.s.value = s;
     clock.time.value += dt;
     layRoad(this.map, s);
-    this.heading += bendAt(this.map, s) * (s - this.lastS);
+    this.heading += bendAt(this.map, s) * (s - this.lastS) * graphics.skyTurn;
     this.lastS = s;
     this.turnSky.value = -0.342 - this.heading / (Math.PI * 2);
     this.ridge.turn.value = this.heading;

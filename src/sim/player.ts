@@ -16,6 +16,10 @@ export class Player {
   s = 0; // distance driven
   v = 0; // forward speed, m/s
   vx = 0; // sideways speed, m/s
+  /** Sideways speed because the road is bending away under you. Only steering cancels it. */
+  drift = 0;
+  /** Sideways force in a bend, m/s², for drawing the lean. Positive pushes left. */
+  corner = 0;
   steer = 0;
   accel = 0;
   braking = false;
@@ -47,7 +51,7 @@ export class Player {
     this.x = this.prevX = x;
     this.s = this.prevS = 0;
     this.v = tune.driving.startKmh * KMH;
-    this.vx = this.steer = this.accel = 0;
+    this.vx = this.steer = this.accel = this.drift = this.corner = 0;
     this.lean = this.leanSpeed = this.tip = 0;
     this.rattle = this.heave = this.dive = this.heaveSpeed = this.diveSpeed = 0;
     this.braking = this.scraping = false;
@@ -72,8 +76,11 @@ export class Player {
 
     this.steer += ((crashed ? 0 : c.steer) - this.steer) * (1 - Math.exp(-t.steerResponse * dt));
     const moving = Math.min(1, this.v / 14); // no sideways movement when parked
-    const push = -bendAt(map, this.s) * this.v * this.v * tune.driving.curvePull;
-    const target = this.steer * t.sideSpeed * moving + push;
+    // The car keeps going straight while the road curves away, and only slowly lines up with it again.
+    const hold = Math.max(0.05, tune.driving.curvePull);
+    this.corner = bendAt(map, this.s) * this.v * this.v;
+    this.drift += (-this.corner * tune.driving.curvePull - this.drift) * (1 - Math.exp(-dt / hold));
+    const target = this.steer * t.sideSpeed * moving + this.drift;
     const loose = (1 - tune.rollover.looseness * Math.min(1, this.instability)) * (1 - tune.potholes.looseness * Math.min(1, this.rattle));
     const before = this.vx;
     this.vx += (target - this.vx) * (1 - Math.exp(-(crashed ? 1.5 : t.grip * loose) * dt));
@@ -86,7 +93,7 @@ export class Player {
     this.scraping = false;
     if (this.x < map.minX || this.x > map.maxX) {
       this.x = Math.min(map.maxX, Math.max(map.minX, this.x));
-      this.scraping = Math.abs(this.vx) > 1 && this.v > 5;
+      this.scraping = Math.abs(this.vx) + Math.abs(this.drift) > 1 && this.v > 5;
       this.vx = 0;
       if (this.scraping) this.v *= Math.exp(-0.9 * dt);
     }

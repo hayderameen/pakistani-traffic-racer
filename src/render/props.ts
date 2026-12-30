@@ -1,4 +1,4 @@
-import { BufferGeometry, DoubleSide, IcosahedronGeometry, MeshDepthMaterial, PlaneGeometry, Vector2 } from 'three';
+import { BufferGeometry, DoubleSide, IcosahedronGeometry, MeshDepthMaterial, OctahedronGeometry, PlaneGeometry, Vector2 } from 'three';
 import type { Scatter } from './country';
 import { smooth } from './m2/kit';
 import { noise } from './m2/land';
@@ -24,6 +24,17 @@ export function house(): BufferGeometry {
 }
 export function kiln(): BufferGeometry {
   return join([smooth(new IcosahedronGeometry(1, 2), 0x9a5a3d).scale(17, 3, 11), cylinder(0.9, 1.8, 27, 0, 1, 0, 0xa5583c, 14), cylinder(1.05, 1.05, 1.4, 0, 26, 0, 0xe9e1d0, 14)]);
+}
+/** A small orange tree in fruit */
+export function kinnow(): BufferGeometry {
+  const parts = [cylinder(0.13, 0.17, 1.2, 0, 0, 0, 0x5f4a36, 5), smooth(new IcosahedronGeometry(1.75, 1).scale(1, 0.92, 1).translate(0, 2.3, 0), 0x2c4a1c)];
+  for (let i = 0; i < 11; i++) {
+    const y = 0.75 - (i / 11) * 1.35;
+    const r = Math.sqrt(1 - y * y);
+    const a = i * 2.4;
+    parts.push(smooth(new OctahedronGeometry(0.14, 0).translate(Math.cos(a) * r * 1.72, 2.3 + y * 1.6, Math.sin(a) * r * 1.72), 0xf07a12));
+  }
+  return join(parts);
 }
 export function boulder(): BufferGeometry {
   const rockShape = smooth(new IcosahedronGeometry(1, 1), 0xffffff);
