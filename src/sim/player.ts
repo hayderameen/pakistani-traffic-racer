@@ -3,6 +3,7 @@ import { type CarType, pullAt } from './cars';
 import { Engine } from './engine';
 import { bendAt, type RoadMap } from './maps';
 import { type Potholes, wheelOver } from './potholes';
+import { room } from './stops';
 
 export interface Controls {
   steer: number; // -1 left … 1 right
@@ -91,8 +92,9 @@ export class Player {
     this.x += this.vx * dt;
 
     this.scraping = false;
-    if (this.x < map.minX || this.x > map.maxX) {
-      this.x = Math.min(map.maxX, Math.max(map.minX, this.x));
+    const { min, max } = room(map, this.s, this.x);
+    if (this.x < min || this.x > max) {
+      this.x = Math.min(max, Math.max(min, this.x));
       this.scraping = Math.abs(this.vx) + Math.abs(this.drift) > 1 && this.v > 5;
       this.vx = 0;
       if (this.scraping) this.v *= Math.exp(-0.9 * dt);

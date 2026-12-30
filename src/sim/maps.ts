@@ -1,6 +1,7 @@
 import { roadTuning } from '../config';
 import { gtHill, GT_TOLL } from './gt';
-import { M2_LENGTH, m2Bend, m2Hill, TOLLS } from './m2';
+import { M2_LENGTH, m2Bend, m2Hill, PLACES, TOLLS } from './m2';
+import type { Stop } from './stops';
 import type { VehicleId } from './vehicleTypes';
 
 export interface Lane {
@@ -33,6 +34,8 @@ export interface RoadMap {
   shape?: { bend(s: number): number; hill(s: number): number };
   /** toll plazas. The run starts in the queue for the first one. */
   gates: Gate[];
+  /** rest areas you can pull into, in order */
+  stops?: Stop[];
 }
 export interface Gate {
   s: number; // where the booths are
@@ -59,6 +62,7 @@ export const MAPS: RoadMap[] = [
     traffic: roadTuning.motorway.mix, potholesPerKm: roadTuning.motorway.potholesPerKm,
     bend: 1 / roadTuning.motorway.bendRadius, hill: 1 / roadTuning.motorway.hillRadius,
     gates: TOLLS.map((s, i) => ({ s, cash: i === 0 })),
+    stops: PLACES.filter((p) => p.kind === 'service').map(({ id, name, urdu, s }) => ({ id, name: name.replace(' Service Area', ''), urdu, s })),
   },
   {
     id: 'gt-road',

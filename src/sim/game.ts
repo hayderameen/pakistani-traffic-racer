@@ -4,6 +4,7 @@ import type { RoadMap } from './maps';
 import { Player, type Controls } from './player';
 import { Potholes } from './potholes';
 import { Rng } from './rng';
+import { type Stop, YARD, yardAt } from './stops';
 import { Traffic } from './traffic';
 import { VEHICLE_TYPES } from './vehicleTypes';
 
@@ -22,7 +23,14 @@ export interface GameEvents {
   respawn?(seconds: number): void;
   /** drove through a toll plaza */
   toll?(index: number): void;
+  /** turned off into a rest area */
+  yard?(stop: Stop): void;
+  /** stopped there: a checkpoint. `all` = this was the last one missing */
+  checkpoint?(stop: Stop, points: number, all: boolean): void;
 }
+
+/** Enough to carry on later from a checkpoint. */
+export interface Progress { stop: string; score: number; time: number; nearMisses: number; crashes: number; visited: string[] }
 
 /** What different game modes may change. */
 export interface GameRules {
@@ -52,17 +60,30 @@ export class Game {
   readonly rules: GameRules;
   time = 0;
   arrived = false; // reached the end of the road; the car now rolls to a stop by itself
+  /** rest areas you have stopped at in this run */
+  readonly visited = new Set<string>();
+  private yard?: Stop; // the one you are in
+  private rested = 0; // seconds you have stood still in it
   private bumpCooldown = 0;
   private knock = { force: 0, drop: 0, side: 0 };
 
-  constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel, rules: Partial<GameRules> = {}) {
+  constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel, rules: Partial<GameRules> = {}, from?: Progress) {
     this.rules = { respawn: tune.respawn.enabled > 0, ...rules };
     this.player = new Player(car);
     this.potholes = new Potholes(map, seed, level);
     this.traffic = new Traffic(map, new Rng(seed), level, this.potholes);
     const own = map.lanes.filter((l) => l.dir === 1);
     this.player.reset(own[Math.floor(own.length / 2)].x);
-    this.traffic.reset(this.player);
+    const stop = from && map.stops?.find((q) => q.id === from.stop);
+    if (from && stop) { // parked where you left off
+      this.player.x = this.player.prevX = YARD.bayX;
+      this.player.s = this.player.prevS = stop.s;
+      this.player.v = 0;
+      this.score = from.score; this.time = from.time; this.nearMisses = from.nearMisses; this.crashes = from.crashes;
+      from.visited.forEach((id) => this.visited.add(id));
+      this.yard = stop;
+    }
+    this.traffic.reset(this.player, !!stop);
   }
 
   step(controls: Controls): void {
@@ -76,6 +97,7 @@ export class Game {
     if (this.crashed || this.arrived) return;
     if (this.ghost > 0) this.fade(dt);
     this.map.gates.forEach((g, i) => { if (this.player.s >= g.s && this.player.prevS < g.s) this.events.toll?.(i); });
+    this.rest(dt);
     if (this.map.length && this.player.s >= this.map.length) {
       this.arrived = true;
       this.score += m2.arriveBonus;
@@ -104,6 +126,28 @@ export class Game {
       const d = (s - v.s) * v.dir - VEHICLE_TYPES[v.type].length / 2;
       return v.active && v.pay <= 0 && Math.abs(v.x - x) < 1.8 && d < 9 && d > -VEHICLE_TYPES[v.type].length - 3;
     });
+  }
+
+  /** Standing still in the bay of a rest area for a moment makes it a checkpoint. */
+  private rest(dt: number): void {
+    const p = this.player;
+    const stop = yardAt(this.map, p.s, p.x);
+    if (stop && stop !== this.yard && !this.visited.has(stop.id)) this.events.yard?.(stop);
+    this.yard = stop;
+    if (!stop || p.v > 0.5 || Math.abs(p.s - stop.s) > YARD.bayLength || this.visited.has(stop.id)) { this.rested = 0; return; }
+    this.rested += dt;
+    if (this.rested < m2.stopSeconds) return;
+    this.visited.add(stop.id);
+    const all = this.visited.size === this.map.stops!.length;
+    const points = m2.stopBonus + (all ? m2.allStopsBonus : 0);
+    this.score += points;
+    this.events.checkpoint?.(stop, points, all);
+  }
+
+  /** What to keep so that a later run can start at this checkpoint. */
+  progress(stop: Stop): Progress {
+    const { score, time, nearMisses, crashes, visited } = this;
+    return { stop: stop.id, score, time, nearMisses, crashes, visited: [...visited] };
   }
 
   private crash(): void {

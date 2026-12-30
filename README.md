@@ -136,8 +136,14 @@ The exits, their numbers, the rivers, the service areas and the main bends are i
 Distances are squeezed, monuments stand much closer to the road than they really do, and interchanges are simplified.
 The kinnow groves, Bhera's mosque, the exact spot of the runway and the railway passing *over* the road were not checked against a source.
 
+**Rest areas are checkpoints.** Sukheki, Sial, Bhera, Kallar Kahar and Chakri each follow the layout and look of the real one. Keep left past the sign,
+drive under the blue arch and stand still in the yellow bay for a second: you get points and your drive is saved. **Carry on from ...** on the menu
+starts again from there, with the same score and time. The save lives in this browser and is cleared when you reach Islamabad.
+Shop names are made up. The buildings are in `src/render/m2/restAreas.ts`, the yard you can drive in is in `src/sim/stops.ts`.
+
 | What you want | What to change in `src/config.ts` |
 |---|---|
+| More or fewer points for stopping, a longer or shorter stop | `m2.stopBonus`, `m2.allStopsBonus`, `m2.stopSeconds` |
 | A longer or shorter drive | `m2.lengthKm` |
 | Sharper or gentler bends, everywhere on the road | `m2.saltRangeBends` (1 = like the map, 0 = straight; above about 1.2 the land starts to fold) |
 | A steeper climb to Kallar Kahar | `m2.saltRangeClimb` |

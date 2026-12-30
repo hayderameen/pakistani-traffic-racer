@@ -333,6 +333,9 @@ export const m2 = {
   saltRangeClimb: 1, // how steep it climbs to Kallar Kahar
   hillRadius: 5200, // smaller = steeper crests
   arriveBonus: 5000, // points for reaching Islamabad
+  stopSeconds: 1, // how long you must stand still in a rest area's bay to make it a checkpoint
+  stopBonus: 1500, // points for each rest area you stop at
+  allStopsBonus: 5000, // extra points for stopping at all five in one drive
 };
 
 /** PICTURE QUALITY on the motorway. The game lowers these by itself if the device is too slow. */

@@ -7,6 +7,7 @@ import { bar, box, cylinder } from '../shapes';
 import { ball, drum, Kit, type Tile, lathe, onion, type Palette } from './kit';
 import { GROVES, hash, height, LAKE, LEFT as L, PADDIES, PLAZAS, ramp, RIGHT as R, slipAt } from './land';
 import { pictureOf } from './materials';
+import { restArea } from './restAreas';
 
 const GREEN = 0x0b5a3a;
 export const CONCRETE = 0xb4afa4;
@@ -595,41 +596,6 @@ function hiranMinar(k: Kit): void {
   k.stone.push(box(30, 0.4, 3.2, px + 21, -0.2, -34, 0xb98c6c));
 }
 
-function serviceArea(k: Kit, p: Place): void {
-  for (const side of [-1, 1]) {
-    const edge = side < 0 ? L : R;
-    const X = (d: number) => edge + side * d;
-    const n = side < 0 ? 0 : 50;
-    k.stone.push(box(52, 0.07, 190, X(38), -0.07, 0, 0x57585a));
-    for (const z of [-104, 104]) k.stone.push(box(22, 0.06, 13, X(8), -0.07, z * 0.86, 0x57585a).rotateY(0));
-    for (let i = 0; i < 16; i++) k.stone.push(box(5, 0.02, 0.12, X(46), 0.01, -62 + i * 2.9, 0xf0f0ea));
-    // petrol station
-    const fx = X(26);
-    k.stone.push(box(17, 0.9, 13, fx, 5.6, 52, 0xf4f3ee), box(17.2, 0.4, 13.2, fx, 5.75, 52, 0x0d7a46), box(17.2, 0.14, 13.2, fx, 6.2, 52, 0xf2b90f));
-    for (const ox of [-5.5, 5.5]) for (const oz of [-3, 3]) {
-      k.metal.push(cylinder(0.22, 0.22, 5.6, fx + ox, 0, 52 + oz, 0xe8eaec, 10));
-      k.stone.push(box(2.4, 0.2, 1.2, fx + ox, 0, 52 + oz, PALE), box(0.8, 1.7, 0.55, fx + ox + 0.7, 0.2, 52 + oz, 0x0d7a46), box(0.82, 0.5, 0.57, fx + ox + 0.7, 1.2, 52 + oz, 0x202428));
-    }
-    // food court and shops
-    k.stone.push(box(16, 5.6, 62, X(60), -0.1, -22, 0xd9cfbb), box(17, 0.6, 63, X(60), 5.5, -22, 0xb0573d), box(3, 0.25, 62, X(50.6), 3.7, -22, 0xb0573d));
-    k.glass.push(box(0.2, 2.9, 56, X(51.9), 0.4, -22, 0));
-    for (let i = 0; i < 9; i++) k.stone.push(box(0.35, 4, 0.35, X(49.4), 0, -51 + i * 7.2, PALE));
-    const names = ['FOOD COURT', 'TUCK SHOP', 'CHAI', 'KARAHI', 'BAKERS'];
-    names.forEach((t, i) => k.picture(pictureOf(512, 96, (g) => {
-      g.fillStyle = ['#a31621', '#0d5c8c', '#7a4a17', '#1d6b3a', '#c46a10'][(i + n) % 5]; g.fillRect(0, 0, 512, 96);
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; fit(g, t, 256, 52, 470, 70, LATIN, 800);
-    }), 8, 1.5, 0, 0, 0, 0).geometry.rotateY(side < 0 ? Math.PI / 2 : -Math.PI / 2).translate(X(51.7), 4.1, -46 + i * 12));
-    mosque(k, X(62), -0.1, 34, 0.85);
-    for (const z of [-80, -20, 80]) mast(k, X(16), z);
-    // blue sun shades over parked cars
-    for (let i = 0; i < 4; i++) {
-      k.stone.push(box(6, 0.1, 9, X(38), 2.8, -52 + i * 12, 0x2b62ad));
-      for (const [ox, oz] of [[-2.8, -4.2], [2.8, -4.2], [-2.8, 4.2], [2.8, 4.2]]) k.metal.push(cylinder(0.05, 0.05, 2.8, X(38) + ox, 0, -52 + i * 12 + oz, STEEL, 6));
-    }
-  }
-  nameBoard(k, p, 128, '#1b4f9c');
-}
-
 /** Low airport terminal, control tower, and an airliner coming in to land across the motorway. */
 function airport(k: Kit): (s: number, time: number) => void {
   const x = L - 165;
@@ -913,8 +879,10 @@ export function landmarks(): Landmark[] {
   add(place('hiran').s, hiranMinar, 860, 150);
   add(place('hiran').s - 120, (k) => nameBoard(k, place('hiran'), 0, '#6b3f1d'), 420);
   for (const p of PLACES) if (p.kind === 'service') {
-    add(p.s, (k) => serviceArea(k, p), 860, 190);
+    add(p.s, (k) => restArea(k, p, true), 800, 190);
+    add(p.s, (k) => restArea(k, p, false), 620, 190);
     add(p.s - 300, (k) => nameBoard(k, { name: `${p.name.replace(' Service Area', '')} Services 1 km`, urdu: p.urdu }, 0, '#1b4f9c'), 420);
+    add(p.s - 172, (k) => speedSign(k, 0, 'KEEP LEFT\nTO STOP', true), 420);
   }
   for (const s of [1240, 3880, 5260, 6600, 8600, 10250, 12000, 16420, 17800, 18900]) add(at(s), (k) => speedSign(k, 0, '120'), 420);
   for (const s of [1700, 4250, 7950, 10330]) add(at(s), (k) => overpass(k, 0, 6), 860, 90); // village crossings

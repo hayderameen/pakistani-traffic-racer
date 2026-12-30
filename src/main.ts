@@ -11,7 +11,7 @@ import { Country } from './render/country';
 import { gtRoadLand } from './render/gt/gtRoad';
 import { watch } from './render/m2/kit';
 import { motorwayLand } from './render/m2/motorway';
-import { Game, STEP } from './sim/game';
+import { Game, type Progress, STEP } from './sim/game';
 import { MAPS, type RoadMap } from './sim/maps';
 import { PLACES } from './sim/m2';
 import { townAt, townS } from './sim/gt';
@@ -63,7 +63,7 @@ ui.hud.classList.toggle('thumbs', touchScreen);
 
 // ---- starting and stopping -------------------------------------------------
 
-function load(map: RoadMap): void {
+function load(map: RoadMap, from?: Saved): void {
   vehicles?.dispose();
   holes?.dispose();
   world?.dispose();
@@ -73,10 +73,37 @@ function load(map: RoadMap): void {
   vehicles = new VehicleView(world.scene, models, sky);
   holes = new PotholeView(world.scene, renderer.capabilities.getMaxAnisotropy());
   if (carModel) vehicles.setCar(carModel, plate.group);
-  newGame(map);
+  newGame(map, from);
 }
 
-function newGame(map: RoadMap): void {
+/** The last checkpoint, kept in this browser until you reach Islamabad. */
+type Saved = Progress & { level: TrafficLevelId };
+const saveKey = `checkpoint:motorway:${m2.lengthKm}`;
+function readSaved(): Saved | undefined {
+  try {
+    const q = JSON.parse(localStorage.getItem(saveKey) ?? 'null') as Saved | null;
+    return q && trafficLevels[q.level] && Array.isArray(q.visited) && MAPS[0].stops!.some((p) => p.id === q.stop) ? q : undefined;
+  } catch { return undefined; }
+}
+const carryOn = document.createElement('button');
+carryOn.className = 'carry-on';
+carryOn.onclick = () => { const from = readSaved(); if (from) play(MAPS[0], from); };
+const stopMarks = MAPS[0].stops!.map((p) => {
+  const mark = document.createElement('u');
+  mark.style.left = `${(p.s / MAPS[0].length!) * 100}%`;
+  mark.title = p.name;
+  ui.here.before(mark);
+  return mark;
+});
+/** Ticks off the rest areas on the route line, and offers to carry on from the last one. */
+function showStops(): void {
+  MAPS[0].stops!.forEach((p, i) => stopMarks[i].classList.toggle('done', game.visited.has(p.id)));
+  const saved = readSaved();
+  carryOn.hidden = !saved;
+  if (saved) carryOn.innerHTML = `<strong>Carry on from ${MAPS[0].stops!.find((p) => p.id === saved.stop)!.name}</strong><small>M-2 checkpoint, score ${Math.floor(saved.score).toLocaleString()}</small>`;
+}
+
+function newGame(map: RoadMap, from?: Saved): void {
   game = new Game(map, car, (Math.random() * 2 ** 31) | 0, {
     nearMiss: (points, combo, oncoming) => {
       popup(`${oncoming ? 'Oncoming! ' : ''}+${points}${combo > 1 ? `  x${combo}` : ''}`);
@@ -98,9 +125,18 @@ function newGame(map: RoadMap): void {
     },
     respawn: (seconds) => { vehicles.resetCar(); rig.snap(game.player.x); counted = game.player.s; popup(`Untouchable for ${Math.round(seconds)} seconds`, '', true); },
     toll: () => sound.beep(),
-  }, trafficLevels[trafficLevel]);
-  runLevel = trafficLevel;
-  passed = 0;
+    yard: () => popup('Stop in the yellow bay to save', '', true),
+    checkpoint: (stop, points, all) => {
+      sound.beep();
+      popup(`${all ? 'All rest areas!' : `${stop.name} checkpoint saved`} +${points.toLocaleString()}`, '', true);
+      const saved: Saved = { ...game.progress(stop), level: runLevel };
+      localStorage.setItem(saveKey, JSON.stringify(saved));
+      showStops();
+    },
+  }, trafficLevels[trafficLevel], {}, from);
+  runLevel = from && trafficLevels[from.level].density < trafficLevels[trafficLevel].density ? from.level : trafficLevel;
+  passed = map.length ? PLACES.filter((p) => p.s < game.player.s + 60).length : 0;
+  showStops();
   counted = game.player.s;
   dash.setCar(car);
   vehicles.resetCar();
@@ -108,10 +144,10 @@ function newGame(map: RoadMap): void {
   lag = 0;
 }
 
-function play(map: RoadMap): void {
+function play(map: RoadMap, from?: Saved): void {
   saveBest();
-  if (game.map !== map) load(map);
-  else newGame(map);
+  if (game.map !== map) load(map, from);
+  else newGame(map, from);
   sound.start();
   sound.setCar(car);
   setState('playing');
@@ -149,6 +185,8 @@ function setState(next: typeof state): void {
     ui.result.textContent = `Score ${score.toLocaleString()}   Best ${Math.max(score, best).toLocaleString()}\n`
       + `${(game.player.s / 1000).toFixed(1)} km, ${game.nearMisses} near misses, ${game.crashes} ${game.crashes === 1 ? 'crash' : 'crashes'}`;
     if (game.arrived) {
+      localStorage.removeItem(saveKey);
+      showStops();
       const timeKey = `time:${game.map.id}:${m2.lengthKm}`; // a time only counts for the same length
       const fastest = Math.min(game.time, Number(localStorage.getItem(timeKey) ?? Infinity));
       localStorage.setItem(timeKey, String(fastest));
@@ -186,6 +224,7 @@ ui.maps.append(createTrafficPicker((id) => {
   }
   else if (state === 'menu') newGame(game.map);
 }));
+ui.maps.append(carryOn);
 for (const map of MAPS) {
   const b = document.createElement('button');
   b.innerHTML = `<strong>${map.name}</strong><small>${map.blurb}</small>`;
@@ -289,9 +328,12 @@ function updateHud(dt: number): void {
   }
   if (length && distance !== shown.distance) {
     ui.here.style.left = `${Math.min(100, (game.player.s / length) * 100)}%`;
-    while (passed < PLACES.length && game.player.s > PLACES[passed].s - 60) {
+    while (passed < PLACES.length && game.player.s > PLACES[passed].s - (PLACES[passed].kind === 'service' ? 420 : 60)) {
       const p = PLACES[passed++];
-      if (state === 'playing' && p.s > 0 && p.kind !== 'finish') popup(p.name, p.urdu);
+      if (state === 'playing' && p.s > 0 && p.kind !== 'finish') {
+        if (p.kind === 'service') popup(`${p.name.replace(' Area', 's')}: keep left`, p.urdu, true);
+        else popup(p.name, p.urdu);
+      }
     }
   }
   if (distance !== shown.distance) ui.distance.textContent = `${((shown.distance = distance) / 10).toFixed(1)} km`;

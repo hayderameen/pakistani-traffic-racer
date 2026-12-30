@@ -89,13 +89,13 @@ const lake = (d: number, s: number) => ramp(-0.35, 0.12, 1 - ((d - LAKE.d) / LAK
 export const lakeside = (s: number) => 1 - ramp(210, 330, Math.abs(s - LAKE.s));
 
 const services = PLACES.filter((p) => p.kind === 'service');
-const servicesNear = remember((s) => Math.max(...services.map((p) => 1 - ramp(105, 130, Math.abs(s - p.s)))));
+const servicesNear = remember((s) => Math.max(...services.map((p) => 1 - ramp(172, 196, Math.abs(s - p.s)))));
 const plazaWidths = remember((s) => PLAZAS.map((t) => flare(t, s)));
 /** Level, paved ground: 1 inside a service area or toll plaza */
 export function pad(d: number, s: number, left = false): number {
   let k = 0;
   const paved = servicesNear(s);
-  if (paved > 0) k = paved * (1 - ramp(74, 96, d));
+  if (paved > 0) k = paved * (1 - ramp(80, 102, d));
   if (left) k = Math.max(k, apron(d, s));
   for (const wide of plazaWidths(s)) { if (wide > 0) k = Math.max(k, Math.min(1, wide / 4) * (1 - ramp(wide + 5, wide + 17, d))); }
   return k;

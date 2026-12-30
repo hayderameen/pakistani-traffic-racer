@@ -134,6 +134,11 @@ export class RoadMapView {
       g.beginPath(); g.moveTo(...P(t.s, place(map.roadLeft) - 14)); g.lineTo(...P(t.s, place(map.roadRight) + 14));
       g.lineWidth = 3; g.strokeStyle = '#ffd23c'; g.stroke();
     }
+    for (const q of map.stops ?? []) if (q.s > near && q.s < far) { // P for parking, yellow once you have stopped there
+      const [x, y] = P(q.s, place(map.roadLeft) - 26);
+      g.beginPath(); g.roundRect(x - 6.5, y - 6.5, 13, 13, 3); g.fillStyle = game.visited.has(q.id) ? '#ffc917' : '#2f7bd8'; g.fill();
+      g.fillStyle = game.visited.has(q.id) ? '#1a1500' : '#fff'; g.font = `800 10.5px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('P', x, y + 0.5);
+    }
     for (const v of game.traffic.pool) {
       if (!v.active || v.s < near || v.s > far) continue;
       const [x, y] = P(v.s, place(v.x));
@@ -144,12 +149,14 @@ export class RoadMapView {
     g.textBaseline = 'middle';
     for (const l of labels) {
       const [x, y] = P(l.s, place(map.roadRight) + 14);
-      const right = x < 14;
+      const stop = map.stops?.some((q) => q.s === l.s); // its P stands on the left
+      const right = stop || x < 14;
       g.font = `600 11.5px ${FONT}`;
       g.textAlign = right ? 'left' : 'right';
+      const name = l.name.replace(' Service Area', '');
       const tx = right ? x + 3 : P(l.s, place(map.roadLeft) - 14)[0] - 3;
-      g.lineWidth = 3; g.strokeStyle = '#0c1512'; g.strokeText(l.name, tx, y);
-      g.fillStyle = '#fff'; g.fillText(l.name, tx, y);
+      g.lineWidth = 3; g.strokeStyle = '#0c1512'; g.strokeText(name, tx, y);
+      g.fillStyle = '#fff'; g.fillText(name, tx, y);
     }
 
     // You

@@ -62,15 +62,17 @@ export class Traffic {
     this.typeWeights = VEHICLE_TYPES.map((t) => map.traffic[t.id] ?? 0);
   }
 
-  reset(player: Player): void {
+  /** `late` = carrying on from a checkpoint, so there is traffic on both sides of you and no toll queue */
+  reset(player: Player, late = false): void {
     for (const v of this.pool) v.active = false;
     const gate = this.map.gates[0]?.s ?? player.s;
     for (let i = 0; i < this.map.lanes.length; i++) {
       this.nextGap[i] = this.rollGap(0, i);
-      if (this.map.gates.length && this.map.lanes[i].dir === 1) this.queue(i, player, gate);
-      let s = gate - player.s + 45 + this.rng.range(0, 90);
+      if (!late && this.map.gates.length && this.map.lanes[i].dir === 1) this.queue(i, player, gate);
+      let s = (late ? -SPAWN_BEHIND : gate - player.s + 45) + this.rng.range(0, 90);
       while (s < SPAWN_AHEAD) {
-        if (!this.wouldWall(i, player.s + s)) this.spawn(i, player.s + s);
+        const clear = !late || Math.abs(s) > 40 || Math.abs(this.map.lanes[i].x - player.x) > 4;
+        if (clear && !this.wouldWall(i, player.s + s)) this.spawn(i, player.s + s);
         s += this.rollGap(0, i);
       }
     }
