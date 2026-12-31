@@ -3,10 +3,12 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "workspaces": ["server"],
   "scripts": {
     "dev": "vite",
     "phone": "vite --host",
     "build": "tsc --noEmit && vite build",
+    "start": "node server/index.mjs",
     "test": "vitest run"
   },
   "dependencies": {

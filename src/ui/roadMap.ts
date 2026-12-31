@@ -2,8 +2,10 @@ import { tune } from '../config';
 import { FIRST_TOWN, GT_RIVER, TOWN_GAP, townAt, townS } from '../sim/gt';
 import type { Game } from '../sim/game';
 import { PLACES, RIVERS, saltRange } from '../sim/m2';
+import type { Mate } from '../online/session';
 import { bendAt, type RoadMap } from '../sim/maps';
 import { VEHICLE_TYPES } from '../sim/vehicleTypes';
+import { gapText, initial } from './party';
 
 const FONT = '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const GAP = 12; // metres between two points of the drawn road
@@ -59,7 +61,8 @@ export class RoadMapView {
     return [this.xs[i] + (this.xs[i + 1] - this.xs[i]) * t + Math.cos(a) * x, this.ys[i] + (this.ys[i + 1] - this.ys[i]) * t + Math.sin(a) * x];
   }
 
-  draw(game: Game, dt: number, room: number): void {
+  /** `mates`: the other players of a co-op session. `color`: yours in it. */
+  draw(game: Game, dt: number, room: number, mates: readonly Mate[] = [], color = '#e2222e'): void {
     const on = tune.hud.map > 0;
     this.canvas.hidden = !on;
     if (!on) return;
@@ -159,10 +162,33 @@ export class RoadMapView {
       g.fillStyle = '#fff'; g.fillText(name, tx, y);
     }
 
+    // Friends: in place while on the map, otherwise at its edge with how far away they are
+    const now = performance.now();
+    const top = -(W - foot - 40) + 12;
+    let [above, below] = [0, 0];
+    for (const m of mates) {
+      if (!m.state || !m.motion.pose) continue;
+      const { s, x: across } = m.motion.at(now);
+      let [x, y] = P(Math.min(far, Math.max(near, s)), place(across));
+      const out = y < top || s > far ? 1 : y > 26 || s < near ? -1 : 0;
+      if (out) {
+        const n = out > 0 ? above++ : below++; // several in a row, starting in the corner
+        x = -W / 2 + 13; y = out > 0 ? top + n * 19 : 26 - n * 19;
+        g.font = `700 11.5px ${FONT}`; g.textAlign = 'left'; g.lineWidth = 3; g.strokeStyle = '#0c1512';
+        g.strokeText(gapText(s - p.s), x + 12, y + 0.5);
+        g.fillStyle = m.color; g.fillText(gapText(s - p.s), x + 12, y + 0.5);
+      }
+      x = Math.min(W / 2 - 11, Math.max(-W / 2 + 11, x));
+      g.globalAlpha = m.away ? 0.5 : 1;
+      g.beginPath(); g.arc(x, y, 7.5, 0, 7); g.lineWidth = 2.5; g.strokeStyle = '#0c1512'; g.stroke(); g.fillStyle = m.color; g.fill();
+      g.fillStyle = '#10130f'; g.font = `800 10.5px ${FONT}`; g.textAlign = 'center'; g.fillText(initial(m), x, y + 0.5);
+      g.globalAlpha = 1;
+    }
+
     // You
     g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 8); g.lineTo(0, 4); g.lineTo(-7, 8); g.closePath();
     g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
-    g.fillStyle = game.ghost > 0 ? '#ffd23c' : '#e2222e'; g.fill();
+    g.fillStyle = game.ghost > 0 && game.time % 0.4 < 0.2 ? '#fff' : color; g.fill();
     g.restore();
 
     g.fillStyle = '#0a1713f2'; g.fillRect(0, W - foot, W, foot);

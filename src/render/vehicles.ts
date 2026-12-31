@@ -282,7 +282,7 @@ export class VehicleView {
   }
 }
 
-function softShadow(): CanvasTexture {
+export function softShadow(): CanvasTexture {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 64;
   const g = cv.getContext('2d')!;

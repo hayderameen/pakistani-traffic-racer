@@ -13,7 +13,7 @@ function saved(): PlateChoice {
 
 /** The number plate button on the menu, and the window it opens. */
 export class PlatePicker {
-  private choice = saved();
+  choice = saved();
 
   constructor(root: HTMLElement, private dialog: HTMLDialogElement, plate: HTMLCanvasElement, private onChange: (c: PlateChoice) => void) {
     const copy = () => { const c = document.createElement('canvas'); c.width = 256; c.height = Math.round((256 * plate.height) / plate.width); return c; };

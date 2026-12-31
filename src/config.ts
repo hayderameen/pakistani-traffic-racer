@@ -151,6 +151,23 @@ export const tune = {
   sound: { master: 0.5, engine: 0.6, wind: 0.5, horn: 0.4, tyres: 0.8, potholes: 0.9 },
 };
 
+/** CO-OP ONLINE. The server in server/ reads this too: restart it after a change. */
+export const online = {
+  /** Marker colours, one per player, so their number is also how many can play together */
+  colors: ['#ffc917', '#ff4d5e', '#38b6ff', '#5fe36a', '#ff8a1f', '#c07bff', '#ff7ad1', '#2fe0cf'],
+  updatesPerSecond: 15, // how often your car's position is sent; the movement in between is worked out
+  trafficPerSecond: 5, // how often the traffic you share is sent
+  smoothing: 0.12, // seconds over which small corrections to a friend's car are hidden; higher = smoother, less exact
+  bumps: 1, // friends' cars: 1 = you push each other, 0 = you drive through each other
+  nameTags: 1, // names above friends' cars; 0 = none
+  carsVisible: 700, // metres away that friends' cars are still drawn
+  countdown: 3, // seconds before everybody starts
+  waitForPlayers: 12, // longest wait, in seconds, for somebody whose game is still loading
+  nameLetters: 14, // longest name
+  keepSeconds: 60, // how long your place is kept if your connection drops
+  mostSessions: 500, // at the same time, on one server
+};
+
 /**
  * HOW CHAOTIC TRAFFIC IS: the choice on the menu.
  *  Each number multiplies the matching value under `tune.traffic` above, so 1 = as set there.

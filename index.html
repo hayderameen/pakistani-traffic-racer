@@ -13,7 +13,7 @@
     <canvas id="map" aria-hidden="true"></canvas>
     <canvas id="dash" aria-hidden="true"></canvas>
     <span id="speed" class="spoken"></span>
-    <div id="route" hidden><span>Lahore</span><div class="line"><i id="here"></i></div><span>Islamabad</span></div>
+    <div id="route" hidden><span id="route-from">Lahore</span><div class="line"><i id="here"></i></div><span id="route-to">Islamabad</span></div>
     <div id="pop" aria-live="polite"></div>
   </div>
   <div id="touch" hidden>
@@ -36,6 +36,7 @@
     <button id="credits-open">Credits</button>
   </main>
   <dialog id="plate" aria-label="Number plate"></dialog>
+  <dialog id="party" aria-label="Play with friends"></dialog>
   <dialog id="credits">
     <h2>Credits</h2>
     <p>"Van" by Poly by Google and "Bus" by jeremy, from <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a>,

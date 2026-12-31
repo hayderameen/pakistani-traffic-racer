@@ -5,7 +5,7 @@ import {
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { CarType } from '../sim/cars';
-import { mirrored, playerPaint } from './bend';
+import { bendable, mirrored as mirror, playerPaint } from './bend';
 import type { Lamps } from './modelLoader';
 
 /** The car you drive. Wheels are separate so they can turn. */
@@ -50,8 +50,12 @@ export function makeReflections(renderer: WebGLRenderer, clouds: Texture): Textu
   return reflections;
 }
 
-/** Loads one car made by tools/build-cars.mjs. */
-export async function loadRealCar(car: CarType): Promise<CarModel> {
+/**
+ * Loads one car made by tools/build-cars.mjs. Without `paint` it is the car you drive.
+ * With it, it is a friend's: its own colour, and it follows the curves and hills of the road.
+ */
+export async function loadRealCar(car: CarType, paint?: Color): Promise<CarModel> {
+  const mirrored = paint ? () => undefined : mirror; // only your own car mirrors what is around it
   const { scene } = await new GLTFLoader().loadAsync(url(car.model));
   const materials = new Set<MeshStandardMaterial>();
   const tails: MeshStandardMaterial[] = [];
@@ -72,7 +76,7 @@ export async function loadRealCar(car: CarType): Promise<CarModel> {
     m.envMap = reflections ?? null;
     m.envMapIntensity = 0.55;
     if (m.name === 'paint') {
-      m.color = playerPaint.value; // shared, so a colour change shows at once
+      m.color = paint ?? playerPaint.value; // shared, so a colour change shows at once
       m.roughness = 0.24;
       m.metalness = 0.12;
       m.envMapIntensity = 0.75;
@@ -104,6 +108,7 @@ export async function loadRealCar(car: CarType): Promise<CarModel> {
       m.emissiveMap = m.map;
       m.emissiveIntensity = 0.25;
     }
+    if (paint) bendable(m);
   });
   const nodes = [...scene.children];
   const wheels = nodes.filter((n) => n.name.startsWith('wheel'));

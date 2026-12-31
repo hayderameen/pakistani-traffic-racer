@@ -145,3 +145,46 @@ kbd { font: inherit; padding: 0 6px; border: 1px solid #fff8; border-radius: 3px
 @media (max-height: 480px) {
   #maps:has(.carry-on:not([hidden])) button:not(.carry-on) small { display: none; }
 }
+
+/* Playing with friends */
+#party { margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 16px); padding: 20px; border: 0; border-radius: 6px; background: #0f3d2c; color: #fff; overflow: auto; touch-action: pan-y; }
+#party[open], #party > div { display: grid; gap: 14px; }
+#party::backdrop { background: #000a; }
+#party label { display: grid; gap: 4px; font-size: 15px; }
+#party input { min-width: 0; font: inherit; font-size: 18px; padding: 8px 12px; border: 2px solid #fff6; border-radius: 6px; background: #0a1f18; color: #fff; user-select: text; -webkit-user-select: text; touch-action: auto; }
+#party input::placeholder { color: #fff9; }
+#party input:focus { outline: none; border-color: #ffd23c; }
+#party .share { display: flex; flex-wrap: wrap; gap: 8px; }
+#party .share input { flex: 1 1 200px; }
+#party button { min-height: 44px; padding: 8px 18px; border-radius: 6px; background: #138457; }
+#party .leave { justify-self: start; padding: 8px 0; background: none; text-decoration: underline; }
+#party .note { padding: 10px 12px; border-radius: 6px; background: #ffd23c; color: #1a1500; }
+#party .hint { font-size: 15px; }
+.players { list-style: none; padding: 0; display: grid; gap: 8px; }
+.players li { display: flex; align-items: center; gap: 10px; }
+.players span { font-size: 15px; opacity: .85; }
+.players i, .party-list i, #route .mate { display: grid; place-items: center; border-radius: 50%; font-style: normal; font-weight: 800; color: #10130f; text-shadow: none; box-shadow: 0 0 0 2px #0c1512; }
+.players i { width: 26px; height: 26px; font-size: 15px; }
+#maps .party-open { background: #1b4f9c; }
+#maps .party-open:hover { background: #2563bd; }
+#maps .party-drive:disabled { background: #0a1f18d9; cursor: default; }
+/* The host picks road and traffic for everybody; your own checkpoint waits until you play alone */
+#maps.online .carry-on, #maps.guest .levels, #maps.guest > button:not(.party-open, .party-drive) { display: none; }
+#menu:not(.garage) #maps.online { display: none; }
+.party-list { position: absolute; left: max(20px, env(safe-area-inset-left)); top: calc(max(14px, env(safe-area-inset-top)) + clamp(30px, 6vh, 52px) + 66px); display: grid; gap: 6px; font-size: 16px; line-height: 1.1; }
+.party-list > div { display: flex; align-items: center; gap: 8px; }
+.party-list b { font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.party-list span { font-variant-numeric: tabular-nums; }
+.party-list i { flex: none; width: 20px; height: 20px; font-size: 12px; }
+.party-list .away { opacity: .6; }
+#route .mate { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; font-size: 11px; line-height: 1; z-index: 1; }
+#route .mate.you { z-index: 2; box-shadow: 0 0 0 2px #fff; }
+#route .line:has(.mate) #here, #route.endless u { display: none; }
+/* On phones the line sits between the thumbs, or below the map when held upright */
+.thumbs #route:has(.mate):not([hidden]) { display: grid; top: auto; bottom: max(22px, env(safe-area-inset-bottom)); width: calc(100vw - 460px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
+.thumbs .party-list { top: calc(max(14px, env(safe-area-inset-top)) + 92px); left: max(12px, env(safe-area-inset-left)); gap: 5px; font-size: 13px; }
+.thumbs .party-list b { display: none; }
+@media (max-width: 640px) {
+  .thumbs #route:has(.mate):not([hidden]) { top: calc(max(14px, env(safe-area-inset-top)) + 122px + 34vw); bottom: auto; width: 88vw; }
+  .thumbs .party-list { top: calc(max(14px, env(safe-area-inset-top)) + 152px + 34vw); }
+}

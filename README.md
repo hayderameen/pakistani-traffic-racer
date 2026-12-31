@@ -10,11 +10,39 @@ A traffic racing game with a chase camera, set on Pakistani roads. Built for the
 | `npm run phone` | Same, but also reachable from a phone on the same Wi-Fi (open the "Network" address it prints). |
 | `npm test` | Checks the driving and traffic rules automatically. |
 | `npm run build` | Makes the final optimised version in `dist/`. |
+| `npm start` | Runs the finished game and the co-op server together at http://localhost:8080. Run `npm run build` first. |
 
 ## Controls
 
 Arrow keys or WASD to drive, Space to brake, H horn, C camera, P pause, R restart, M mute, T tuning panel.
 Phones show touch buttons.
+
+## Playing with friends
+
+Press **Play with friends** on the menu, copy the link and send it. Whoever opens it is in your session (up to 8 players).
+You pick the road and traffic, and everybody starts together after a 3, 2, 1. Latecomers can press **Join the drive**.
+Each player has a colour, shown on the line at the top, on the map at the bottom and in the list on the left.
+
+You see each other's real cars on the road, with their own paint, number plate and name above them. The list on the left shows
+who leads. Players near each other meet the same traffic. Friends' cars push you but never crash you. If you pause, your car
+disappears for the others until you are back.
+
+Who can open your link depends on where the game runs:
+
+| You run | The link works for |
+|---|---|
+| `npm run dev` | Only your own computer. Good for trying it in two tabs. |
+| `npm run phone` | Everybody on the same Wi-Fi. |
+| `npm start` on a host on the internet | Anybody, anywhere. |
+
+To put it on the internet, use any host that runs Node 22.18 or newer and allows WebSockets. Connect this repository and set:
+
+- Build command: `npm install --include=dev && npm run build`
+- Start command: `npm start`
+
+The port comes from the host's `PORT` setting, and `/health` answers "ok" for its checks. Run one copy only: sessions live in its memory, so they end when it restarts.
+
+The server (`server/`) only passes messages on. Each vehicle in traffic is run by the game of the nearest player. Limits and marker colours are under `online` in `src/config.ts`.
 
 ## Tuning
 
@@ -46,10 +74,12 @@ Paint colours, including your own car's, are in the same file under `looks`.
 - `src/sim/`: the rules (driving, traffic, scoring, maps). Knows nothing about graphics.
 - `src/render/`: draws what the rules say (road, vehicles, camera).
 - `src/ui/`: controls, sound, tuning panel, styling.
+- `src/online/`: your side of a co-op session.
 - `src/main.ts`: connects everything and runs the game loop.
+- `server/`: the Node app for co-op. It also hands out the finished game.
 
 Keeping rules apart from graphics lets us test them automatically, replace models without touching
-gameplay, and leaves room for multiplayer.
+gameplay, and let friends play together.
 
 ## Words you will come across
 

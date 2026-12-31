@@ -1,11 +1,11 @@
-import { KMH, m2, type TrafficLevel, tune } from '../config';
+import { KMH, m2, online, type TrafficLevel, tune } from '../config';
 import type { CarType } from './cars';
 import type { RoadMap } from './maps';
 import { Player, type Controls } from './player';
 import { Potholes } from './potholes';
 import { Rng } from './rng';
 import { type Stop, YARD, yardAt } from './stops';
-import { Traffic } from './traffic';
+import { type Friend, Traffic } from './traffic';
 import { VEHICLE_TYPES } from './vehicleTypes';
 
 export const STEP = 1 / 60;
@@ -65,6 +65,8 @@ export class Game {
   private yard?: Stop; // the one you are in
   private rested = 0; // seconds you have stood still in it
   private bumpCooldown = 0;
+  /** Other players' cars, when you play with friends */
+  readonly friends: Friend[] = [];
   private knock = { force: 0, drop: 0, side: 0 };
 
   constructor(readonly map: RoadMap, readonly car: CarType, seed: number, private events: GameEvents = {}, level?: TrafficLevel, rules: Partial<GameRules> = {}, from?: Progress) {
@@ -84,6 +86,7 @@ export class Game {
       this.yard = stop;
     }
     this.traffic.reset(this.player, !!stop);
+    this.traffic.friends = this.friends;
   }
 
   step(controls: Controls): void {
@@ -113,15 +116,52 @@ export class Game {
     this.comboTimer -= dt;
     if (this.comboTimer <= 0) this.combo = 0;
     this.bumpCooldown -= dt;
-    if (this.ghost <= 0) this.contacts();
+    if (this.ghost <= 0) { this.contacts(); if (!this.crashed) this.friendly(); }
     const kmh = this.player.v / KMH;
     if (kmh > 50) this.score += this.player.v * dt * (kmh / 100); // faster = more per metre
+  }
+
+  /** Puts the players side by side in rows, so that nobody starts inside somebody else. */
+  grid(slot: number, last: number): void {
+    const own = this.map.lanes.filter((l) => l.dir === 1);
+    const n = own.length;
+    const p = this.player;
+    p.x = p.prevX = own[((n >> 1) + slot) % n].x;
+    p.s = p.prevS = (Math.floor(last / n) - Math.floor(slot / n)) * 8;
+    for (const v of this.traffic.pool) if (v.dir === 1 && v.s > -9 && v.s < 33) v.active = false;
+  }
+
+  /** Friends' cars give way and push back. Each game moves only its own car, so both sides feel it. */
+  private friendly(): void {
+    if (online.bumps <= 0) return;
+    const p = this.player;
+    for (const f of this.friends) {
+      if (!f.solid) continue;
+      const dx = f.x - p.x;
+      const ds = f.s - p.s;
+      const overW = ((f.width + p.width) / 2) * 0.94 - Math.abs(dx);
+      const overL = ((f.length + p.length) / 2) * 0.97 - Math.abs(ds);
+      if (overW <= 0 || overL <= 0) continue;
+      if (overW < overL) {
+        const side = Math.sign(dx) || (f.slot > this.traffic.slot ? 1 : -1);
+        p.x -= side * overW * 0.5;
+        if (p.vx * side > -1.2) p.shove(-side * 1.2, 0.8);
+        if (this.bumpCooldown <= 0) p.v *= 1 - tune.scoring.sideSwipeSpeedLoss / 2;
+        this.bump();
+      } else if (ds > 0) {
+        p.s -= overL; // you ran into them
+        if (p.v > f.v) { p.v = Math.max(0, f.v - 0.5); this.bump(); }
+      } else if (f.v > p.v) {
+        p.v += Math.min(2, (f.v - p.v) * 0.3); // they push you along
+        this.bump();
+      }
+    }
   }
 
   /** Should the toll barrier across the lane at x be up? Yes, while anybody who has paid is at it. */
   gateOpen(x: number, s: number): boolean {
     const p = this.player;
-    if (Math.abs(p.x - x) < 1.8 && s - p.s < 13 && s - p.s > -7) return true;
+    if ([p, ...this.friends].some((q) => Math.abs(q.x - x) < 1.8 && s - q.s < 13 && s - q.s > -7)) return true;
     return this.traffic.pool.some((v) => {
       const d = (s - v.s) * v.dir - VEHICLE_TYPES[v.type].length / 2;
       return v.active && v.pay <= 0 && Math.abs(v.x - x) < 1.8 && d < 9 && d > -VEHICLE_TYPES[v.type].length - 3;
@@ -178,7 +218,8 @@ export class Game {
     const inside = this.traffic.pool.some((v) => v.active
       && Math.abs(v.x - p.x) < (VEHICLE_TYPES[v.type].width + p.width) / 2 + 0.1
       && Math.abs(v.s - p.s) < (VEHICLE_TYPES[v.type].length + p.length) / 2 + 0.5);
-    this.ghost = inside ? 0.05 : 0;
+    const friend = this.friends.some((f) => f.solid && Math.abs(f.x - p.x) < (f.width + p.width) / 2 + 0.1 && Math.abs(f.s - p.s) < (f.length + p.length) / 2 + 0.5);
+    this.ghost = inside || friend ? 0.05 : 0;
   }
 
   private contacts(): void {
@@ -226,6 +267,7 @@ export class Game {
       if (this.bumpCooldown <= 0) p.v *= 1 - tune.scoring.sideSwipeSpeedLoss;
       this.bump();
     } else if (ds < 0) {
+      this.traffic.take(v, 1.5);
       v.v = Math.max(0, p.v - 1); // they ran into you
       v.s -= overL;
       this.bump();
@@ -234,6 +276,7 @@ export class Game {
       p.s -= overL;
       p.v *= 0.4;
       p.shove(-side * 3);
+      this.traffic.take(v, 1.5); // whoever hits a vehicle decides what happens to it
       v.wrecked = true;
       v.v = v.dir === 1 ? v.v + closing * 0.3 : v.v * 0.2;
       this.crash();

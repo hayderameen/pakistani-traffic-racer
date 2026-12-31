@@ -8,7 +8,8 @@ import { VEHICLE_TYPES } from './vehicleTypes';
 export const MAX_VEHICLES = 150;
 export const SPAWN_AHEAD = 720; // just beyond the haze, so nothing pops into view
 const SPAWN_BEHIND = 170;
-const DROP_BEHIND = 230;
+export const DROP_BEHIND = 230;
+export const ONCOMING_BEHIND = 50;
 
 export const enum Change { None, Signalling, Moving }
 
@@ -47,7 +48,25 @@ export class Vehicle {
   hop = 9; // seconds since the last hit, for drawing
   hopSize = 0;
   hopSide = 0;
+  // playing with friends (see shared.ts)
+  id = 0; // the same in everybody's game; 0 = nobody has been told about it yet
+  owner = -1; // which player's game drives it; -1 = this one
+  heard = 0; // when its owner last told us about it
+  claimed = 0; // until when we insist that it is ours now
+  vx = 0;
+  offS = 0; // still to be corrected, a little at a time
+  offX = 0;
 }
+
+/** Anybody's car, as traffic sees it. */
+export interface Body { x: number; s: number; v: number; width: number; length: number }
+/** Another player's car, brought up to date from outside. */
+export interface Friend extends Body {
+  slot: number;
+  live: boolean; // on the road, and we know where
+  solid: boolean; // can be touched
+}
+const LOST = 1; // seconds without news from its owner after which a vehicle is ours
 
 const AHEAD: Pothole[] = []; // scratch list, reused
 
@@ -56,6 +75,11 @@ export class Traffic {
   private nextGap: number[] = [];
   private wallCheck = 0;
   private typeWeights: number[] = [];
+  /** Other players' cars, and which player you are */
+  friends: readonly Friend[] = [];
+  slot = 0;
+  clock = 0;
+  private bodies: Body[] = []; // you and your friends
 
   /** `level` may be swapped while driving: new vehicles and new decisions follow it. */
   constructor(private map: RoadMap, private rng: Rng, public level: TrafficLevel = trafficLevels.normal, private holes?: Potholes) {
@@ -108,14 +132,21 @@ export class Traffic {
 
   step(dt: number, player: Player, horn: boolean): void {
     this.holes?.update(player.s);
+    this.clock += dt;
+    this.bodies.length = 0;
+    this.bodies.push(player);
+    for (const f of this.friends) if (f.live) this.bodies.push(f);
     for (const v of this.pool) {
       if (!v.active) continue;
       v.prevX = v.x;
       v.prevS = v.s;
-      this.drive(v, dt, player, horn);
-      if (this.holes?.any) this.roughRoad(v, dt, player);
+      if (v.owner >= 0) this.follow(v, dt);
+      else {
+        this.drive(v, dt, player, horn);
+        if (this.holes?.any) this.roughRoad(v, dt);
+      }
       const ahead = v.s - player.s;
-      if (ahead < (v.dir === 1 ? -DROP_BEHIND : -50) || ahead > SPAWN_AHEAD + 180) v.active = false;
+      if (ahead < (v.dir === 1 ? -DROP_BEHIND : -ONCOMING_BEHIND) || ahead > SPAWN_AHEAD + 180) v.active = v.owner < 0 && this.seenByFriend(v.s);
     }
     this.refill(player);
     this.wallCheck -= dt;
@@ -123,6 +154,34 @@ export class Traffic {
       this.wallCheck = 0.5;
       this.breakWalls();
     }
+  }
+
+  /** Would this place be in some friend's view? */
+  seenByFriend(s: number): boolean {
+    return this.friends.some((f) => f.live && s > f.s - DROP_BEHIND && s < f.s + SPAWN_AHEAD);
+  }
+
+  /** A vehicle that a friend's game drives: keep it moving between two messages. */
+  private follow(v: Vehicle, dt: number): void {
+    if (this.clock - v.heard > LOST) { this.take(v); return; }
+    const k = 1 - Math.exp(-7 * dt);
+    v.s += v.v * v.dir * dt + v.offS * k;
+    v.x += v.vx * dt + v.offX * k;
+    v.offS -= v.offS * k;
+    v.offX -= v.offX * k;
+    v.hop += dt;
+  }
+
+  /** From now on this game drives it, from exactly where it is. */
+  take(v: Vehicle, claim = 0): void {
+    if (v.owner < 0) return;
+    v.owner = -1;
+    v.claimed = claim ? this.clock + claim : 0;
+    v.base = v.fromX = v.x;
+    v.dodge = v.dodgeTo = v.offS = v.offX = v.timer = v.look = v.pay = 0;
+    v.moveTime = 1.8;
+    v.think = 1;
+    v.change = Math.abs(v.x - this.map.lanes[v.lane].x) > 0.05 ? Change.Moving : Change.None;
   }
 
   // ---- one driver ---------------------------------------------------------
@@ -150,12 +209,14 @@ export class Traffic {
     v.flash = false;
     let maxBrake = tune.traffic.maxBraking;
     const pd = (player.s - v.s) * v.dir;
-    const pReach = (type.width + player.width) / 2 + 0.2;
-    if (pd > 0 && (Math.abs(player.x - v.x) < pReach || Math.abs(player.x - destX) < pReach)) {
-      const g = pd - (type.length + player.length) / 2;
+    for (const p of this.bodies) {
+      const d = (p.s - v.s) * v.dir;
+      const reach = (type.width + p.width) / 2 + 0.2;
+      if (d <= 0 || (Math.abs(p.x - v.x) >= reach && Math.abs(p.x - destX) >= reach)) continue;
+      const g = d - (type.length + p.length) / 2;
       if (g < gap) {
         gap = g;
-        leadSpeed = player.v * v.dir;
+        leadSpeed = p.v * v.dir;
         if (v.dir === -1) {
           maxBrake = 3; // oncoming drivers slow down and flash, but can't save you
           v.flash = g < 190;
@@ -198,7 +259,7 @@ export class Traffic {
     if (v.change === Change.Signalling) {
       v.timer -= dt;
       if (v.timer <= 0) {
-        if (this.laneFree(v, v.lane, player)) {
+        if (this.laneFree(v, v.lane)) {
           v.change = Change.Moving;
           v.timer = 0;
           v.fromX = v.base;
@@ -215,7 +276,7 @@ export class Traffic {
     if (horn && !v.heardHorn && v.dir === 1 && pd < 0 && pd > -tune.traffic.hornRange && Math.abs(player.x - v.x) < 2) {
       v.heardHorn = true; // each driver only decides once
       if (this.rng.next() < type.tune.yields) {
-        if (this.tryChange(v, -1, player, 0.35) || this.tryChange(v, 1, player, 0.35)) return;
+        if (this.tryChange(v, -1, 0.35) || this.tryChange(v, 1, 0.35)) return;
         v.boost = 4;
       }
     }
@@ -228,16 +289,16 @@ export class Traffic {
     const stuck = gap < 12 + v.v * 1.6 && leadSpeed < wish * 0.86;
     if (stuck) {
       // Overtake on the right, or undertake on the left if that is all there is.
-      if (!this.tryChange(v, 1, player, signal)) this.tryChange(v, -1, player, signal);
+      if (!this.tryChange(v, 1, signal)) this.tryChange(v, -1, signal);
     } else if (this.rng.next() < tune.traffic.randomLaneChanges * this.level.laneChanges * wait) {
-      this.tryChange(v, this.rng.next() < 0.6 ? -1 : 1, player, signal);
+      this.tryChange(v, this.rng.next() < 0.6 ? -1 : 1, signal);
     }
   }
 
   // ---- potholes -----------------------------------------------------------
 
   /** Steers round holes where it can, slows for the ones it can't, and bounces through the rest. */
-  private roughRoad(v: Vehicle, dt: number, player: Player): void {
+  private roughRoad(v: Vehicle, dt: number): void {
     const type = VEHICLE_TYPES[v.type];
     const track = type.width > 1 ? type.width * 0.42 : 0; // a motorbike has its wheels in line
     v.hop += dt;
@@ -245,7 +306,7 @@ export class Traffic {
     if (v.look <= 0 && !v.wrecked) {
       v.look = 0.2;
       v.ease = 0;
-      if (v.careful && v.change !== Change.Moving) this.pickLine(v, track, player);
+      if (v.careful && v.change !== Change.Moving) this.pickLine(v, track);
       else v.dodgeTo = 0;
     }
     const step = 1.7 * dt * Math.min(1, v.v / 5);
@@ -269,7 +330,7 @@ export class Traffic {
   }
 
   /** Finds the smallest swerve inside its own lane that misses every hole just ahead. */
-  private pickLine(v: Vehicle, track: number, player: Player): void {
+  private pickLine(v: Vehicle, track: number): void {
     const t = tune.potholes;
     const type = VEHICLE_TYPES[v.type];
     const reach = Math.min(70, 10 + v.v * t.noticeTime);
@@ -280,10 +341,11 @@ export class Traffic {
     }
     if (!AHEAD.length) { v.dodgeTo = 0; return; }
     const room = Math.max(0, Math.min(1.25, (3.6 - type.width) / 2 - 0.08));
-    const besideYou = Math.abs(player.s - v.s) < (type.length + player.length) / 2 + 8;
     const cost = (offset: number): number => {
       const x = v.base + offset;
-      if (besideYou && Math.abs(player.x - x) < (type.width + player.width) / 2 + 0.35 && Math.abs(player.x - x) < Math.abs(player.x - v.x)) return 1e6;
+      for (const p of this.bodies) { // never towards a player who is alongside
+        if (Math.abs(p.s - v.s) < (type.length + p.length) / 2 + 8 && Math.abs(p.x - x) < (type.width + p.width) / 2 + 0.35 && Math.abs(p.x - x) < Math.abs(p.x - v.x)) return 1e6;
+      }
       let bad = 0;
       for (const h of AHEAD) {
         for (const side of track ? [-1, 1] : [1]) if (Math.abs(x + side * track - h.x) < h.rx + 0.16) bad += h.rx;
@@ -306,7 +368,7 @@ export class Traffic {
   }
 
   /** side: -1 = the driver's left, 1 = the driver's right */
-  private tryChange(v: Vehicle, side: 1 | -1, player: Player, signalTime: number): boolean {
+  private tryChange(v: Vehicle, side: 1 | -1, signalTime: number): boolean {
     const target = v.lane + side * v.dir;
     const lane = this.map.lanes[target];
     if (!lane || lane.dir !== v.dir) return false;
@@ -319,7 +381,7 @@ export class Traffic {
     const fastest = !beyond || beyond.dir !== v.dir;
     const slowest = this.map.lanes[target - v.dir]?.dir !== v.dir;
     if (side === 1 && fastest && !slowest && VEHICLE_TYPES[v.type].tune.keepLeft > 0.8 && this.laneRank(target) > 1) return false;
-    if (!this.laneFree(v, target, player)) return false;
+    if (!this.laneFree(v, target)) return false;
     v.lane = target;
     v.change = Change.Signalling;
     v.timer = signalTime;
@@ -327,7 +389,7 @@ export class Traffic {
     return true;
   }
 
-  private laneFree(v: Vehicle, lane: number, player: Player): boolean {
+  private laneFree(v: Vehicle, lane: number): boolean {
     const x = this.map.lanes[lane].x;
     const type = VEHICLE_TYPES[v.type];
     for (const o of this.pool) {
@@ -336,10 +398,11 @@ export class Traffic {
       if (o.lane !== lane && Math.abs(o.x - x) > (type.width + ot.width) / 2 + 0.3) continue;
       if (!this.roomFor(v, (o.s - v.s) * v.dir, (type.length + ot.length) / 2, o.v, 2)) return false;
     }
-    if (Math.abs(player.x - x) < (type.width + player.width) / 2 + 0.5) {
-      const d = (player.s - v.s) * v.dir;
-      const half = (type.length + player.length) / 2;
-      if (!this.roomFor(v, d, half, player.v * v.dir, tune.traffic.cutInFairness * this.level.fairness)) return false;
+    for (const p of this.bodies) {
+      if (Math.abs(p.x - x) >= (type.width + p.width) / 2 + 0.5) continue;
+      const d = (p.s - v.s) * v.dir;
+      const half = (type.length + p.length) / 2;
+      if (!this.roomFor(v, d, half, p.v * v.dir, tune.traffic.cutInFairness * this.level.fairness)) return false;
     }
     return true;
   }
@@ -392,15 +455,20 @@ export class Traffic {
         if (d < near) near = d;
       }
       if (far < SPAWN_AHEAD - this.nextGap[i] && beyond > SPAWN_AHEAD + this.nextGap[i]) {
-        if (this.wouldWall(i, player.s + SPAWN_AHEAD)) continue;
+        if (this.wouldWall(i, player.s + SPAWN_AHEAD) || this.friendsPart(player.s, player.s + SPAWN_AHEAD)) continue;
         this.spawn(i, player.s + SPAWN_AHEAD);
         this.nextGap[i] = this.rollGap(player.s, i);
-      } else if (this.map.lanes[i].dir === 1 && player.v < 20 && near > -SPAWN_BEHIND + this.nextGap[i]) {
+      } else if (this.map.lanes[i].dir === 1 && player.v < 20 && near > -SPAWN_BEHIND + this.nextGap[i] && !this.friendsPart(player.s, player.s - SPAWN_BEHIND)) {
         // You are slower than traffic, so let it catch you up from behind.
         this.spawn(i, player.s - SPAWN_BEHIND);
         this.nextGap[i] = this.rollGap(player.s, i);
       }
     }
+  }
+
+  /** New vehicles must not pop up where a friend can see it, and when you are side by side only one of you adds them. */
+  private friendsPart(mine: number, s: number): boolean {
+    return this.friends.some((f) => f.live && (Math.abs(f.s - mine) < 20 ? f.slot < this.slot : s > f.s - SPAWN_BEHIND + 5 && s < f.s + SPAWN_AHEAD - 20));
   }
 
   /** True if a vehicle here would leave no free lane in this direction. */
@@ -474,6 +542,9 @@ export class Traffic {
     return type;
   }
 
+  /** A slot for somebody else's vehicle. */
+  spare(): Vehicle | undefined { return this.pool.find((p) => !p.active); }
+
   private put(lane: number, s: number, type: number, speed: number, wish = this.wishFor(type, this.map.lanes[lane].speed)): Vehicle | undefined {
     const v = this.pool.find((p) => !p.active);
     if (!v) return;
@@ -490,6 +561,8 @@ export class Traffic {
     v.s = v.prevS = s;
     v.wish = wish;
     v.v = speed;
+    v.id = v.claimed = v.offS = v.offX = v.vx = 0;
+    v.owner = -1;
     v.change = Change.None;
     v.think = this.rng.range(0.5, 2);
     v.timer = v.boost = 0;

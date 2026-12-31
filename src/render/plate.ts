@@ -1,6 +1,7 @@
 import { BoxGeometry, CanvasTexture, Group, Mesh, MeshLambertMaterial, SRGBColorSpace } from 'three';
 import { plates, type PlateStyle, type PlateStyleId } from '../config';
 import type { CarId } from '../sim/cars';
+import { bendable } from './bend';
 
 export interface PlateChoice { style: PlateStyleId; /** empty = the style's own example */ text: string }
 
@@ -74,15 +75,19 @@ export class Plate {
   private texture: CanvasTexture;
   private front: Mesh;
   private rear: Mesh;
+  readonly dispose: () => void;
 
-  constructor() {
-    this.canvas.width = 512;
-    this.canvas.height = Math.round((512 * plates.height) / plates.width);
+  /** A friend's car only needs a small picture, and has to follow the road. */
+  constructor(width = 512, bent = false) {
+    this.canvas.width = width;
+    this.canvas.height = Math.round((width * plates.height) / plates.width);
     this.texture = new CanvasTexture(this.canvas);
     this.texture.colorSpace = SRGBColorSpace;
     this.texture.anisotropy = 4;
     const shape = new BoxGeometry(plates.width, plates.height, 0.006);
     const material = new MeshLambertMaterial({ map: this.texture });
+    if (bent) bendable(material);
+    this.dispose = () => { shape.dispose(); material.dispose(); this.texture.dispose(); };
     this.rear = new Mesh(shape, material);
     this.front = new Mesh(shape, material);
     this.group.add(this.rear, this.front);
