@@ -249,9 +249,9 @@ describe('the real server', () => {
     a.ws.close();
   });
 
-  it('never hands out files from outside the game, or the ones that may not be shared', async () => {
+  it('never hands out files from outside the game', async () => {
     expect(await (await fetch(`http://${base}/health`)).text()).toBe('ok');
-    for (const path of ['/../package.json', '/..%2fpackage.json', '/%2e%2e%2fsrc%2fconfig.ts', '/models/cars/audiA6.glb', '/models//cars/bike-far.glb', '/models/x%2f..%2fcars/AUDIA6-far.glb', '/%00', '/assets/']) {
+    for (const path of ['/../package.json', '/..%2fpackage.json', '/%2e%2e%2fsrc%2fconfig.ts', '/%00', '/assets/']) {
       expect((await fetch(`http://${base}${path}`)).status, path).toBeGreaterThanOrEqual(400);
     }
     expect((await fetch(`http://${base}/`, { method: 'POST' })).status).toBe(405);

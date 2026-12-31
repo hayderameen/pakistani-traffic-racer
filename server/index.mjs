@@ -9,8 +9,6 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml',
   '.jpg': 'image/jpeg', '.png': 'image/png', '.glb': 'model/gltf-binary', '.md': 'text/plain; charset=utf-8',
 };
-// Their licence does not allow handing these files out (see README). The game shows stand-ins without them
-const PRIVATE = /^\/models\/cars\/(audiA6|audiA6-far|bike-far)\.glb$/i;
 
 export function startServer(port, dist = fileURLToPath(new URL('../dist', import.meta.url))) {
   const http = createServer((request, response) => {
@@ -20,7 +18,7 @@ export function startServer(port, dist = fileURLToPath(new URL('../dist', import
     try { path = decodeURIComponent(new URL(request.url ?? '/', 'http://x').pathname); } catch { return stop(400, 'Bad address'); }
     if (path === '/health') return stop(200, 'ok');
     const file = normalize(join(dist, path.endsWith('/') ? `${path}index.html` : path));
-    const inside = !path.includes('\0') && file.startsWith(dist + sep) && !PRIVATE.test(file.slice(dist.length).replaceAll(sep, '/'));
+    const inside = !path.includes('\0') && file.startsWith(dist + sep);
     if (!inside || !existsSync(file) || !statSync(file).isFile()) {
       return stop(404, existsSync(join(dist, 'index.html')) ? 'Not found' : 'The game is not built yet. Run: npm run build');
     }
