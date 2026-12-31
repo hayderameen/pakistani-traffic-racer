@@ -37,6 +37,7 @@ Paint colours, including your own car's, are in the same file under `looks`.
 | Not fast enough | raise `camera.fov`, `camera.fovAtSpeed`, or lower `camera.height` |
 | Too empty / too crowded | `traffic.densityStart`, `traffic.densityMax` |
 | Drivers cut in unfairly | raise `traffic.cutInFairness`, `traffic.signalTime` |
+| Wheels of other vehicles turn too slowly or flicker | `traffic.wheelSpin` |
 | Too easy / hard to get near misses | `scoring.nearMissGap` |
 
 ## How the code is organised

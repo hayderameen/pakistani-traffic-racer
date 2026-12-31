@@ -4,6 +4,7 @@ import { looks } from '../config';
 import { VEHICLE_TYPES, type VehicleId } from '../sim/vehicleTypes';
 import { type Lamps, loadModel, type ModelSpec, releaseFiles } from './modelLoader';
 import { loadFarCar } from './realCars';
+import { markWheels } from './rolling';
 import { arch, bar, blob, box, compact, cylinder, HEAD_LAMP, join, PAINT, pane, profile, ring, TAIL_LAMP, wheel, wheels } from './shapes';
 
 const GLASS = 0x18222b;
@@ -18,6 +19,8 @@ export interface Model {
   tail: Lamps;
   head: Lamps;
   colors: Color[];
+  /** wheel radius in metres */
+  wheel: number;
 }
 interface Built { parts: BufferGeometry[]; tail: Lamps; head: Lamps }
 
@@ -158,7 +161,7 @@ export type Models = Record<VehicleId, Model> & { truckArt: { shape: BufferGeome
 
 /** Loads the downloaded models and builds the rest. Runs once, when the game opens. */
 export async function loadVehicles(): Promise<Models> {
-  const entries = await Promise.all(VEHICLE_TYPES.map(async (t): Promise<[VehicleId, Model]> => {
+  const entries = await Promise.all(VEHICLE_TYPES.map(async (t): Promise<[VehicleId, Omit<Model, 'wheel'>]> => {
     const colors = looks.traffic[t.id].map((c) => new Color(c));
     const real = TRAFFIC_CARS[t.id];
     if (real) {
@@ -188,9 +191,10 @@ export async function loadVehicles(): Promise<Models> {
     return [t.id, { body: compact(join(parts)), tail, head, colors }];
   }));
 
+  const done = entries.map(([id, m]) => [id, { ...m, wheel: markWheels(m.body)[0]?.radius ?? 0.33 }]);
   const truckArt = await loadTruckArt();
   await releaseFiles();
-  return { ...(Object.fromEntries(entries) as Record<VehicleId, Model>), truckArt };
+  return { ...(Object.fromEntries(done) as Record<VehicleId, Model>), truckArt };
 }
 
 const picture = (file: string) => new Promise<HTMLImageElement>((done, fail) => {

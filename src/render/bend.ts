@@ -126,11 +126,25 @@ export function vehicleMaterial(sky: Texture | null): MeshStandardMaterial {
       .replace('#include <common>', /* glsl */ `#include <common>
         #ifdef USE_INSTANCING
           attribute float brake;
+          attribute float roll; // how far this vehicle's wheels have turned, in radians
+          attribute vec2 hub; // where the axle is, for corners that belong to a wheel (see markWheels)
           #define BRAKE brake
         #else
           uniform float uBrake;
           uniform vec3 uPaint;
           #define BRAKE uBrake
+        #endif`)
+      .replace('#include <beginnormal_vertex>', /* glsl */ `#include <beginnormal_vertex>
+        #ifdef USE_INSTANCING
+          mat2 rolled = mat2( cos( roll ), sin( roll ), - sin( roll ), cos( roll ) );
+          if ( hub.y > 0.0 ) objectNormal.yz = rolled * objectNormal.yz;
+        #endif`)
+      .replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          if ( hub.y > 0.0 ) {
+            vec2 axle = hub.yx * 0.001;
+            transformed.yz = axle + rolled * ( transformed.yz - axle );
+          }
         #endif`)
       .replace('#include <color_vertex>', /* glsl */ `
         vColor = vec4( color.rgb, 1.0 );

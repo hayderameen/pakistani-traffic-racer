@@ -49,6 +49,8 @@ export class VehicleView {
   private wheels: CarModel['wheels'] = [];
   private tails: CarModel['tails'] = [];
   private brakes: InstancedBufferAttribute[] = [];
+  private rolls: InstancedBufferAttribute[] = [];
+  private rolled = new Float32Array(MAX_VEHICLES); // how far each one's wheels have turned
   private wheelRadius = 0.3;
   private tilt = 0;
   private tumble = 0;
@@ -75,6 +77,10 @@ export class VehicleView {
       brake.setUsage(DynamicDrawUsage);
       m.geometry.setAttribute('brake', brake);
       this.brakes.push(brake);
+      const roll = (m.geometry.attributes.roll as InstancedBufferAttribute | undefined) ?? new InstancedBufferAttribute(new Float32Array(AT_ONCE), 1);
+      roll.setUsage(DynamicDrawUsage);
+      m.geometry.setAttribute('roll', roll);
+      this.rolls.push(roll);
       m.userData.shared = true;
       m.castShadow = m.receiveShadow = type < KINDS;
       m.onBeforeShadow = () => { m.count = this.near[type]; };
@@ -123,10 +129,17 @@ export class VehicleView {
     this.artCount = 0;
     let lamps = 0;
     let shadows = 0;
+    // Wheels turn truly when slow. Faster, they are held back: at 60 pictures a second real speed looks frozen or backwards
+    const pool = game.traffic.pool;
+    const most = Math.max(0.1, tune.traffic.wheelSpin);
+    for (let n = 0; n < pool.length; n++) {
+      if (pool[n].active) this.rolled[n] = (this.rolled[n] - most * Math.tanh(pool[n].v / this.models[VEHICLE_TYPES[pool[n].type].id].wheel / most) * dt) % (Math.PI * 2);
+    }
     const blink = game.time % 0.7 < 0.4;
 
     // Nearest first, so that only those close enough to have a real shadow are drawn into it
-    for (let pass = 0; pass < 2; pass++) for (const v of game.traffic.pool) {
+    for (let pass = 0; pass < 2; pass++) for (let n = 0; n < pool.length; n++) {
+      const v = pool[n];
       if (!v.active || (Math.abs(v.s - playerS - 40) < 75) !== (pass === 0)) continue;
       const type = VEHICLE_TYPES[v.type];
       const model = this.models[type.id];
@@ -148,6 +161,7 @@ export class VehicleView {
       if (type.id === 'truck') this.art.setMatrixAt(this.artCount++, M);
 
       this.brakes[kind].setX(i, v.braking ? 1 : 0);
+      this.rolls[kind].setX(i, this.rolled[n]);
       const { tail, head } = model;
       const hazard = v.wrecked;
       const toward = v.change === Change.None ? 0 : Math.sign(this.laneX(game, v.lane) - v.x) * v.dir;
@@ -173,6 +187,7 @@ export class VehicleView {
       this.bodies[kind].setMatrixAt(i, M);
       this.bodies[kind].setColorAt(i, colors[Math.floor(v.color * colors.length)]);
       this.brakes[kind].setX(i, 0);
+      this.rolls[kind].setX(i, 0);
       if (v.type === 'truck') this.art.setMatrixAt(this.artCount++, M);
       M.compose(P.set(v.x, v.y ?? 0, playerS - v.s), Q, S.set(VEHICLE_TYPES[type].width * 1.5, 1, VEHICLE_TYPES[type].length * 1.16));
       this.shadows.setMatrixAt(shadows++, M);
@@ -185,6 +200,7 @@ export class VehicleView {
     for (let t = 0; t < this.bodies.length; t++) {
       this.flush(this.bodies[t], this.counts[t]);
       this.brakes[t].needsUpdate = true;
+      if (t < KINDS) this.rolls[t].needsUpdate = true;
     }
     this.flush(this.art, this.artCount);
     this.flush(this.lamps, lamps);

@@ -83,6 +83,7 @@ export const tune = {
     laneChangeMax: 2.8, // slowest lane change
     followTime: 1, // seconds of gap drivers keep to the vehicle in front
     maxBraking: 8, // hardest a driver brakes (m/s²)
+    wheelSpin: 15, // fastest you see their wheels turn (radians per second); set much higher, they seem to stand still or roll backwards
     hornRange: 55, // drivers this close in front hear your horn
   },
 
