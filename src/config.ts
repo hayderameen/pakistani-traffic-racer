@@ -148,7 +148,7 @@ export const tune = {
   },
 
   /** SOUND, 0 to 1 */
-  sound: { master: 0.5, engine: 0.6, wind: 0.5, horn: 0.4, tyres: 0.8, potholes: 0.9 },
+  sound: { master: 0.5, engine: 0.6, wind: 0.5, horn: 0.4, tyres: 0.8, potholes: 0.9, friends: 0.65 },
 };
 
 /** CO-OP ONLINE. The server in server/ reads this too: restart it after a change. */
@@ -161,10 +161,13 @@ export const online = {
   bumps: 1, // friends' cars: 1 = you push each other, 0 = you drive through each other
   nameTags: 1, // names above friends' cars; 0 = none
   carsVisible: 700, // metres away that friends' cars are still drawn
+  earshot: 150, // metres away that you still hear friends' cars; how loud they are is `sound.friends` above
+  voices: 4, // at most this many friends' cars are heard at once, the nearest first
   countdown: 3, // seconds before everybody starts
   waitForPlayers: 12, // longest wait, in seconds, for somebody whose game is still loading
   nameLetters: 14, // longest name
-  keepSeconds: 60, // how long your place is kept if your connection drops
+  keepSeconds: 300, // how long a player's place is kept after they lose the connection or close the game
+  keepSessionMinutes: 60, // the same for whoever opened the session; the session itself lasts at least as long
   mostSessions: 500, // at the same time, on one server
 };
 

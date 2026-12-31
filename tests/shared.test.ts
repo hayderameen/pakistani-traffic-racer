@@ -181,3 +181,29 @@ describe('friends’ cars on the road', () => {
     }
   });
 });
+
+describe('joining a race beside a friend', () => {
+  it('puts you next to them, in a free lane going your way, at their speed', () => {
+    for (const map of MAPS) for (const x of map.lanes.map((l) => l.x)) {
+      const g = new Game(map, CARS[3], 9, {}, trafficLevels.chaos);
+      const other: Friend = { slot: 2, s: 5002, x: map.lanes.find((l) => l.dir === 1)!.x, v: 30, width: 1.9, length: 4.7, live: true, solid: true };
+      g.dropIn({ s: 5000, x }, 33, [other]);
+      const p = g.player;
+      expect(map.lanes.some((l) => l.dir === 1 && l.x === p.x)).toBe(true);
+      expect(5000 - p.s).toBeLessThan(20);
+      for (const o of [{ s: 5000, x }, other]) expect(Math.abs(o.x - p.x) > 1.9 || Math.abs(o.s - p.s) > 5, `${map.id} ${x}`).toBe(true);
+      expect(p.v).toBe(33);
+      expect(g.ghost).toBeGreaterThan(0);
+      expect(g.joinedLate).toBe(true);
+      for (let i = 0; i < 120; i++) g.step({ steer: 0, gas: true, brake: false, horn: false });
+      expect(g.crashed).toBe(false);
+    }
+  });
+  it('never asks a slow car for more than it can do, or starts before the road does', () => {
+    const slow = CARS.reduce((a, b) => (b.tune.topSpeedKmh < a.tune.topSpeedKmh ? b : a));
+    const g = new Game(MAPS[1], slow, 9, {}, trafficLevels.normal);
+    g.dropIn({ s: 2, x: g.player.x }, 90, []);
+    expect(g.player.v * 3.6).toBeLessThanOrEqual(slow.tune.topSpeedKmh + 0.01);
+    expect(g.player.s).toBeGreaterThanOrEqual(0);
+  });
+});

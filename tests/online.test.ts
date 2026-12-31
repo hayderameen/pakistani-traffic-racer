@@ -46,9 +46,65 @@ describe('sessions', () => {
     const guest = enter({ t: 'join', code: about(host).code, name: 'B' });
     s.receive(guest, { t: 'start', map: 'motorway', level: 'chaos' });
     expect(about(host).run).toBe(0);
+    s.receive(guest, { t: 'want', on: true });
     s.receive(host, { t: 'start', map: 'gt-road', level: 'chaos' });
     expect(about(guest)).toMatchObject({ run: 1, map: 'gt-road', level: 'chaos', seed: about(host).seed });
     expect(sent.filter((q) => q.m.t === 'start').map((q) => q.to)).toEqual([host, guest]);
+  });
+
+  it('takes only those who are ready into a race, and shows when one is going on', () => {
+    const { s, sent, about, enter } = setup();
+    const host = enter({ t: 'create', name: 'A', map: 'motorway', level: 'calm' });
+    const [ready, slow] = ['B', 'C'].map((name) => enter({ t: 'join', code: about(host).code, name }));
+    s.receive(ready, { t: 'want', on: true });
+    s.receive(slow, { t: 'plan', map: 'gt-road', level: 'chaos' });
+    expect(about(host).next).toEqual({ map: 'motorway', level: 'calm' });
+    s.receive(host, { t: 'plan', map: 'gt-road', level: 'busy' });
+    expect(about(slow)).toMatchObject({ phase: 'lobby', next: { map: 'gt-road', level: 'busy' } });
+    expect(about(slow).players.map((p: Any) => p.ready)).toEqual([false, true, false]);
+    s.receive(host, { t: 'start' });
+    expect(sent.filter((q) => q.m.t === 'start').map((q) => q.to)).toEqual([host, ready]);
+    expect(about(slow)).toMatchObject({ phase: 'race', map: 'gt-road', level: 'busy', since: null });
+    s.receive(host, { t: 'ready', run: 1 });
+    s.receive(ready, { t: 'ready', run: 1 }); // nobody waits for the one still in the room
+    expect(sent.filter((q) => q.m.t === 'go').map((q) => q.to)).toContain(host);
+
+    s.receive(host, { t: 'at', run: 1, state: 'driving', p: pose(500) });
+    s.receive(ready, { t: 'at', run: 1, state: 'driving', p: pose(400) });
+    clock += 90000;
+    s.receive(host, { t: 'at', run: 1, state: 'arrived', p: pose(20000) });
+    expect(about(slow)).toMatchObject({ phase: 'race' });
+    expect(about(slow).since).toBeGreaterThan(80000);
+    s.receive(ready, { t: 'at', run: 1, state: 'arrived', p: pose(20000) });
+    expect(about(slow).phase).toBe('lobby');
+    expect(about(slow).players.map((p: Any) => p.place)).toEqual([1, 2, 0]);
+    s.receive(host, { t: 'start' });
+    expect(about(slow).players.map((p: Any) => p.place)).toEqual([0, 0, 0]);
+  });
+
+  it('is still there when the leader comes back, until they close it', () => {
+    const { s, sent, about, enter } = setup();
+    const host = enter({ t: 'create', name: 'A' });
+    const { code, key, you } = about(host);
+    const guest = enter({ t: 'join', code, name: 'B' });
+    const other = enter({ t: 'join', code, key, soft: true });
+    expect(sent.at(-1)).toEqual({ to: other, m: { t: 'error', why: 'open' } }); // still open in the first tab
+    const second = enter({ t: 'join', code, name: 'A' });
+    expect(about(second).you).not.toBe(you); // the link in a second tab: another player
+    s.receive(second, { t: 'leave' });
+    s.drop(host);
+    expect(about(guest).host).toBe(about(guest).you);
+    clock += (online.keepSessionMinutes - 5) * 60000;
+    s.receive(guest, { t: 'leave' });
+    s.tick();
+    const back = enter({ t: 'join', code, key, soft: true });
+    expect(about(back)).toMatchObject({ you, host: you });
+    const late = enter({ t: 'join', code, name: 'C' });
+    s.receive(late, { t: 'close' });
+    expect(s.all.size).toBe(1);
+    s.receive(back, { t: 'close' });
+    expect(sent.at(-1)).toEqual({ to: late, m: { t: 'error', why: 'closed' } });
+    expect(s.all.size).toBe(0);
   });
 
   it('keeps your place while the signal is gone, hands over the wheel, and tidies up afterwards', () => {
@@ -62,9 +118,9 @@ describe('sessions', () => {
     clock += (online.keepSeconds - 5) * 1000;
     s.tick();
     const again = enter({ t: 'join', code, key });
-    expect(about(again).you).toBe(you);
+    expect(about(again)).toMatchObject({ you, host: you });
     s.drop(again);
-    clock += (online.keepSeconds + 5) * 1000;
+    clock += (online.keepSessionMinutes * 60 + 5) * 1000;
     s.tick();
     expect(about(guest).players).toHaveLength(1);
     s.receive(guest, { t: 'leave' });
@@ -76,6 +132,7 @@ describe('sessions', () => {
     const host = enter({ t: 'create', name: 'A' });
     const guest = enter({ t: 'join', code: about(host).code, name: 'B' });
     const gone = () => sent.filter((q) => q.m.t === 'go');
+    s.receive(guest, { t: 'want', on: true });
     s.receive(host, { t: 'start' });
     s.receive(host, { t: 'ready', run: 1 });
     s.tick();
@@ -109,7 +166,7 @@ describe('sessions', () => {
     const link = enter({ t: 'create', name: '\u0000 \n‮ <b>Ali</b>   and a very long name', map: 'moon', level: 7 });
     expect(about(link)).toMatchObject({ map: maps[0], level: levels[0] });
     expect([...about(link).players[0].name].length).toBeLessThanOrEqual(online.nameLetters);
-    for (const m of [null, 5, 'x', [], {}, { t: 'at' }, { t: 'at', state: 'driving', run: 0, p: ['far'] }, { t: 'at', state: {}, run: 0, p: pose(1) }, { t: 'at', state: 'driving', run: 9, p: pose(1) }, { t: 'cars', run: 0, at: [1, 1], all: 'x' }, { t: 'look', car: {}, paint: 5, plate: null }, { t: 'ready', run: 1 }, { t: 'ping', c: 'x' }, { t: '__proto__' }]) s.receive(link, m);
+    for (const m of [null, 5, 'x', [], {}, { t: 'at' }, { t: 'at', state: 'driving', run: 0, p: ['far'] }, { t: 'at', state: {}, run: 0, p: pose(1) }, { t: 'at', state: 'driving', run: 9, p: pose(1) }, { t: 'cars', run: 0, at: [1, 1], all: 'x' }, { t: 'look', car: {}, paint: 5, plate: null }, { t: 'ready', run: 1 }, { t: 'want' }, { t: 'plan', map: {}, level: [] }, { t: 'ping', c: 'x' }, { t: '__proto__' }]) s.receive(link, m);
     s.tick();
     expect(sent.at(-1)!.m).toEqual({ t: 'at', all: [] });
     expect(about(link).players[0].look).toEqual({ car: '', paint: '#f2f2ee', style: '', plate: '' });
@@ -179,6 +236,8 @@ describe('the real server', () => {
     const { code } = await a.wait((m) => m.t === 'session');
     b.say({ t: 'join', code, name: 'Sara' });
     const mine = await b.wait((m) => m.t === 'session');
+    b.say({ t: 'want', on: true });
+    await a.wait((m) => m.t === 'session' && m.players[1]?.ready);
     a.say({ t: 'start', map: 'motorway', level: 'normal' });
     await b.wait((m) => m.t === 'start');
     b.say('not json');

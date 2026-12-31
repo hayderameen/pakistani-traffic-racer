@@ -147,39 +147,70 @@ kbd { font: inherit; padding: 0 6px; border: 1px solid #fff8; border-radius: 3px
 }
 
 /* Playing with friends */
-#party { margin: auto; width: min(480px, calc(100vw - 24px)); max-height: calc(100dvh - 16px); padding: 20px; border: 0; border-radius: 6px; background: #0f3d2c; color: #fff; overflow: auto; touch-action: pan-y; }
-#party[open], #party > div { display: grid; gap: 14px; }
-#party::backdrop { background: #000a; }
-#party label { display: grid; gap: 4px; font-size: 15px; }
-#party input { min-width: 0; font: inherit; font-size: 18px; padding: 8px 12px; border: 2px solid #fff6; border-radius: 6px; background: #0a1f18; color: #fff; user-select: text; -webkit-user-select: text; touch-action: auto; }
-#party input::placeholder { color: #fff9; }
-#party input:focus { outline: none; border-color: #ffd23c; }
-#party .share { display: flex; flex-wrap: wrap; gap: 8px; }
-#party .share input { flex: 1 1 200px; }
-#party button { min-height: 44px; padding: 8px 18px; border-radius: 6px; background: #138457; }
-#party .leave { justify-self: start; padding: 8px 0; background: none; text-decoration: underline; }
-#party .note { padding: 10px 12px; border-radius: 6px; background: #ffd23c; color: #1a1500; }
-#party .hint { font-size: 15px; }
-.players { list-style: none; padding: 0; display: grid; gap: 8px; }
-.players li { display: flex; align-items: center; gap: 10px; }
-.players span { font-size: 15px; opacity: .85; }
-.players i, .party-list i, #route .mate { display: grid; place-items: center; border-radius: 50%; font-style: normal; font-weight: 800; color: #10130f; text-shadow: none; box-shadow: 0 0 0 2px #0c1512; }
-.players i { width: 26px; height: 26px; font-size: 15px; }
+.players i, .party-list i, .mate { display: grid; place-items: center; border-radius: 50%; font-style: normal; font-weight: 800; color: #10130f; text-shadow: none; box-shadow: 0 0 0 2px #0c1512; }
+#menu.party #maps, #menu:not(.garage) #room, #menu.party #help { display: none; }
+#menu.party #credits-open { visibility: hidden; }
+#menu.party.garage { grid-template-columns: minmax(0, 340px) minmax(0, 400px); }
+#menu { touch-action: pan-y; }
+#menu.party button { touch-action: pan-y; }
+#room, #room form { display: grid; gap: 12px; align-content: start; }
+#room { grid-row: 2 / 5; grid-column: 2; align-self: stretch; height: 0; min-height: 100%; overflow: auto; scrollbar-width: thin; scrollbar-color: #fff6 transparent; touch-action: pan-y; padding: 16px; border-radius: 6px; background: #0a1f18e6; }
+#room h2 { font-size: 26px; line-height: 1.1; }
+#room .status { font-size: 19px; line-height: 1.25; font-weight: 600; color: #ffd23c; }
+#room .hint, #room .planned { font-size: 15px; }
+#room label { display: grid; gap: 4px; font-size: 15px; }
+#room input { min-width: 0; width: 100%; font: inherit; font-size: 18px; padding: 8px 12px; border: 2px solid #fff6; border-radius: 6px; background: #0a1f18; color: #fff; user-select: text; -webkit-user-select: text; touch-action: auto; }
+#room input:focus { outline: none; border-color: #ffd23c; }
+#room button { min-height: 44px; padding: 8px 16px; border-radius: 6px; background: #0f6b47; }
+#room button:hover { background: #138457; }
+#room .go, #room .go:hover { position: sticky; bottom: 0; z-index: 2; min-height: 54px; font-size: 21px; font-weight: 700; background: #ffd23c; color: #1a1500; box-shadow: 0 0 0 4px #0a1f18; }
+#room .go.waiting { background: #fff; }
+#room .plain, #room .plain:hover { justify-self: start; padding: 8px 0; background: none; text-decoration: underline; }
+#room .roads { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+#room .roads button, #menu #room .levels button { background: #ffffff24; padding: 6px 4px; }
+#room .roads [aria-pressed=true], #menu #room .levels button[aria-pressed=true] { background: #ffd23c; color: #1a1500; font-weight: 600; }
+.levels small { display: block; font-size: 15px; }
+#menu .levels button { flex: 1 1 0; width: 0; min-width: 0; border-radius: 6px; }
+.players { list-style: none; padding: 0; display: grid; gap: 6px; }
+.players li:not(.ask), .players .spot { display: flex; align-items: center; gap: 12px; }
+.players .ask { font-size: 16px; font-weight: 600; }
+.players li > i { margin-left: 12px; }
+#room .spot { flex: 1; padding: 6px 12px; text-align: left; background: #ffffff1f; }
+#room .spot[aria-checked=true] { outline: 3px solid #ffd23c; outline-offset: -3px; background: #ffd23c2e; }
+.players i { flex: none; width: 28px; height: 28px; font-size: 15px; }
+.players .flag { background: #fff; }
+.players .who { min-width: 0; line-height: 1.25; }
+.players b, .players small { display: block; overflow-wrap: anywhere; }
+.players small { font-size: 15px; font-variant-numeric: tabular-nums; }
+.players em { font-style: normal; font-weight: 500; font-size: 15px; opacity: .8; }
+.players .ready small { color: #7dedab; }
+.players .away { opacity: .6; }
+.track { display: grid; grid-template-columns: auto 1fr auto; gap: 16px; align-items: center; min-height: 26px; font-size: 14px; }
+.track .line { position: relative; height: 4px; border-radius: 2px; background: #ffffff80; }
+.track .mate, #route .mate { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; font-size: 11px; line-height: 1; z-index: 1; }
+#room .share { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+#room .share label { flex: 1 1 100%; }
+#room .exits { display: flex; flex-wrap: wrap; gap: 0 22px; }
+#room .exits .hint { flex: 1 1 100%; }
 #maps .party-open { background: #1b4f9c; }
 #maps .party-open:hover { background: #2563bd; }
-#maps .party-drive:disabled { background: #0a1f18d9; cursor: default; }
-/* The host picks road and traffic for everybody; your own checkpoint waits until you play alone */
-#maps.online .carry-on, #maps.guest .levels, #maps.guest > button:not(.party-open, .party-drive) { display: none; }
-#menu:not(.garage) #maps.online { display: none; }
 .party-list { position: absolute; left: max(20px, env(safe-area-inset-left)); top: calc(max(14px, env(safe-area-inset-top)) + clamp(30px, 6vh, 52px) + 66px); display: grid; gap: 6px; font-size: 16px; line-height: 1.1; }
 .party-list > div { display: flex; align-items: center; gap: 8px; }
 .party-list b { font-weight: 600; max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .party-list span { font-variant-numeric: tabular-nums; }
 .party-list i { flex: none; width: 20px; height: 20px; font-size: 12px; }
 .party-list .away { opacity: .6; }
-#route .mate { position: absolute; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px; font-size: 11px; line-height: 1; z-index: 1; }
 #route .mate.you { z-index: 2; box-shadow: 0 0 0 2px #fff; }
 #route .line:has(.mate) #here, #route.endless u { display: none; }
+@media (max-width: 620px) {
+  #menu.party.garage { grid-template: "title" auto "." minmax(30vh, 1fr) "car" auto "roads" auto / 100%; }
+  #room { grid-area: roads; height: auto; min-height: auto; overflow: visible; }
+  #menu.party #credits-open { display: none; }
+}
+@media (max-height: 480px) and (min-width: 621px) {
+  #menu.party.garage { grid-template-columns: 215px minmax(0, 400px); }
+  #menu.party.garage #room { grid-row: 1 / 5; padding: 12px; gap: 8px; }
+}
 /* On phones the line sits between the thumbs, or below the map when held upright */
 .thumbs #route:has(.mate):not([hidden]) { display: grid; top: auto; bottom: max(22px, env(safe-area-inset-bottom)); width: calc(100vw - 460px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
 .thumbs .party-list { top: calc(max(14px, env(safe-area-inset-top)) + 92px); left: max(12px, env(safe-area-inset-left)); gap: 5px; font-size: 13px; }

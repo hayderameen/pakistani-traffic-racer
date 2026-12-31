@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { placeSound } from '../src/ui/friendSound';
+import { describe, expect, it } from 'vitest';
 import { CARS } from '../src/sim/cars';
 import { Engine } from '../src/sim/engine';
 import { ENGINE_RPM, engineLoop, exhaustPipes, firingSides } from '../src/ui/engineSound';
@@ -63,4 +64,23 @@ it('a V8 fires unevenly on each side, which is the burble, and the exhaust keeps
   const turn = ENGINE_RPM / 60;
   const burble = Math.max(strength(ear, turn * 1.5, rate), strength(ear, turn * 2.5, rate));
   expect(burble).toBeGreaterThan(strength(ear, turn * 4, rate) * 0.3);
+});
+
+describe('friends’ cars', () => {
+  it('get louder as they come near, and are silent far away', () => {
+    const loud = [0, 10, 30, 80, 149, 151, 5000].map((m) => placeSound(m, 3.6, 30, 30).loud);
+    for (let i = 1; i < loud.length; i++) expect(loud[i]).toBeLessThanOrEqual(loud[i - 1]);
+    expect(loud[0]).toBe(1);
+    expect(loud[2]).toBeGreaterThan(0.15);
+    expect(loud[4]).toBeLessThan(0.01);
+    expect(loud[5]).toBe(0);
+  });
+  it('come from their side, and drop in pitch as they pass', () => {
+    expect(placeSound(2, 3.6, 30, 30).pan).toBeGreaterThan(0.3);
+    expect(placeSound(2, -3.6, 30, 30).pan).toBeLessThan(-0.3);
+    const [coming, beside, gone] = [-40, 0, 40].map((m) => placeSound(m, 3.6, 60, 30).pitch);
+    expect(coming).toBeGreaterThan(1.05);
+    expect(beside).toBeCloseTo(1);
+    expect(gone).toBeLessThan(0.95);
+  });
 });

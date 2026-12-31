@@ -16,17 +16,18 @@ import { MAPS, type RoadMap } from './sim/maps';
 import { PLACES } from './sim/m2';
 import { townAt, townS } from './sim/gt';
 import { CARS, type CarType } from './sim/cars';
-import { FriendCars } from './render/friends';
+import { carOf, FriendCars } from './render/friends';
 import { Is, type Pose } from './online/motion';
 import { SharedTraffic } from './sim/shared';
 import type { Friend } from './sim/traffic';
-import { looks, m2, online, type TrafficLevelId, trafficLevels, tune } from './config';
+import { KMH, looks, m2, online, type TrafficLevelId, trafficLevels, tune } from './config';
 import { type Mate, Session, type SessionInfo } from './online/session';
 import { DashboardView } from './ui/dashboard';
 import { Garage } from './ui/garage';
 import { GarageDb } from './ui/garageDb';
 import { Input } from './ui/input';
-import { myName, PartyView } from './ui/party';
+import { PartyView } from './ui/party';
+import { driving, myName, RoomView } from './ui/room';
 import { PlatePicker } from './ui/platePicker';
 import { RoadMapView } from './ui/roadMap';
 import { Sound } from './ui/sound';
@@ -69,6 +70,7 @@ let startAt = 0; // with friends: the moment everybody may drive off
 let readyFor = 0; // the drive we have said we are ready for
 let traffic: SharedTraffic | undefined; // the traffic we share with friends nearby
 let trafficSent = 0;
+let beside: string | undefined; // start next to this friend, in a race that is already going
 let finished = 0; // friends who reached the end before you
 const friendCars = new FriendCars((o) => { if (world) void renderer.compileAsync(o, rig.camera, world.scene); });
 let awake = false; // everything below exists
@@ -156,7 +158,7 @@ function newGame(map: RoadMap, from?: Saved, drive?: SessionInfo): void {
   runLevel = from && trafficLevels[from.level].density < trafficLevels[chosen].density ? from.level : chosen;
   passed = map.length ? PLACES.filter((p) => p.s < game.player.s + 60).length : 0;
   showStops();
-  if (drive) joinTraffic(drive);
+  if (drive) { joinTraffic(drive); if (beside && !placeBeside(performance.now())) beside = undefined; }
   counted = game.player.s;
   dash.setCar(car);
   vehicles.resetCar();
@@ -190,6 +192,7 @@ function setState(next: typeof state): void {
   ui.hud.hidden = state === 'menu';
   ui.touch.hidden = !(playing && touchScreen);
   ui.pause.hidden = !(playing && touchScreen);
+  $('change-car').textContent = session.info ? 'Back to party room' : 'Change car';
   $('change-car').hidden = state !== 'paused' && state !== 'over';
   ui.resume.hidden = state !== 'paused';
   garage.show(state !== 'paused');
@@ -210,9 +213,9 @@ function setState(next: typeof state): void {
       if (!shared) localStorage.removeItem(saveKey);
       showStops();
       const timeKey = `time:${game.map.id}:${m2.lengthKm}`; // a time only counts for the same length
-      const fastest = Math.min(game.time, Number(localStorage.getItem(timeKey) ?? Infinity));
-      localStorage.setItem(timeKey, String(fastest));
-      ui.result.textContent += `\nLahore to Islamabad in ${clockText(game.time)}   Fastest ${clockText(fastest)}`;
+      const fastest = Math.min(game.joinedLate ? Infinity : game.time, Number(localStorage.getItem(timeKey) ?? Infinity));
+      if (!game.joinedLate) localStorage.setItem(timeKey, String(fastest));
+      ui.result.textContent += `\nLahore to Islamabad in ${clockText(game.time)}${isFinite(fastest) ? `   Fastest ${clockText(fastest)}` : ''}`;
     }
   }
 }
@@ -239,26 +242,28 @@ const garage = new Garage($('garage'), car, looks.yourCar, (c) => void chooseCar
 void db.ready.then(() => garage.show(state !== 'paused'));
 const platePicker = new PlatePicker($('garage'), $<HTMLDialogElement>('plate'), plate.canvas, (choice) => { plate.draw(choice); showLook(); });
 
-ui.maps.append(createTrafficPicker((id) => {
+const levels = createTrafficPicker((id) => {
   if (!game) return;
   if (state === 'paused') {
     game.traffic.level = game.potholes.level = trafficLevels[id]; // takes effect from here on
     if (trafficLevels[id].density < trafficLevels[runLevel].density) runLevel = id;
   }
   else if (state === 'menu') newGame(game.map);
-}));
+  if (session.host && session.info) session.plan(session.info.next.map, id);
+});
+ui.maps.append(levels);
 ui.maps.append(carryOn);
 for (const map of MAPS) {
   const b = document.createElement('button');
   b.innerHTML = `<strong>${map.name}</strong><small>${map.blurb}</small>`;
-  b.onclick = () => { if (!session.info) play(map); else if (session.connected) session.start(map.id, trafficLevel); else $<HTMLDialogElement>('party').showModal(); }; // with friends: starts for everybody
+  b.onclick = () => play(map);
   ui.maps.append(b);
 }
 
 // ---- playing with friends ----------------------------------------------------
 
 const session: Session = new Session({
-  change: () => { party.show(); friendCars.sync(session.mates, world?.scene); },
+  change: () => { if (session.info) returning = false; party.show(); room.show(); friendCars.sync(session.mates, world?.scene); },
   start: (info) => { finished = 0; joinDrive(info, true); },
   go: (wait) => { startAt = performance.now() + wait; },
   cars: (mate, age, rows) => {
@@ -270,15 +275,41 @@ const session: Session = new Session({
   arrived: (m) => { if (!game.arrived) finished++; popup(`${m.name} reached Islamabad`, '', true); sound.beep(); },
   problem: (why) => {
     history.replaceState(null, '', location.pathname);
-    party.fail(why, state !== 'playing');
-    if (state === 'playing') popup('Co-op connection lost. You drive on alone.', '', true);
+    party.show();
+    if (why === 'open' && invitation) room.askName(invitation); // the other tab is one player, this one another
+    else room.fail(why, returning);
+    returning = false;
+    if (state === 'playing') popup(why === 'closed' ? 'The leader closed the session. You drive on alone.' : 'Co-op connection lost. You drive on alone.', '', true);
   },
 }, `${location.origin.replace(/^http/, 'ws')}/online`);
-const party: PartyView = new PartyView(session, $<HTMLDialogElement>('party'), ui.maps, ui.hud, ui.route.querySelector<HTMLElement>('.line')!, MAPS, {
-  create: () => { party.clearProblem(); session.create(myName(), game.map.id, trafficLevel); party.show(); },
-  drive: () => { if (session.info?.run) joinDrive(session.info); },
+let invitation = ''; // the session in the link that opened this page
+let returning = false; // looking for your place in the session you were in last time
+const party = new PartyView(session, ui.hud, ui.route.querySelector<HTMLElement>('.line')!);
+const room: RoomView = new RoomView(session, $('room'), MAPS, levels, {
+  go: (friend) => { if (session.info?.run) joinDrive(session.info, false, friend); },
+  start: (map) => session.start(map, trafficLevel),
+  shown: (on) => {
+    ui.menu.classList.toggle('party', on);
+    if (!on && levels.parentElement !== ui.maps) ui.maps.prepend(levels);
+  },
 });
-ui.maps.append(party.drive, party.button);
+ui.maps.append(room.button);
+
+/** Next to the friend you picked, driving. False if they are not on the road any more. */
+function placeBeside(now: number): boolean {
+  const m = session.mates.find((q) => q.id === beside);
+  if (!m || !driving(m) || !m.motion.pose) return false;
+  const at = m.motion.at(now);
+  const { v } = m.motion.pose;
+  meetFriends(now);
+  game.dropIn(at, at.s < 200 ? v : Math.max(v, tune.respawn.kmh * KMH), game.friends.filter((f) => f.live && f.slot !== m.slot));
+  if (onRoad(m, now)) traffic?.refresh(); // their traffic is the real one
+  passed = game.map.length ? PLACES.filter((p) => p.s < game.player.s + 60).length : 0;
+  counted = game.player.s;
+  vehicles.resetCar();
+  rig.snap(game.player.x);
+  return true;
+}
 
 /** Tells the others what to draw. */
 function showLook(): void {
@@ -326,6 +357,17 @@ function drawFriends(s: number, dt: number, now: number): void {
   }
 }
 
+/** Everybody on this drive has an engine you can hear once they are near. */
+function hearFriends(s: number, x: number, dt: number, now: number): void {
+  const mates = shared && shared === session.info?.run ? session.mates.filter((m) => m.look.car) : [];
+  sound.hearFriends(mates.map((m) => {
+    const { pose } = m.motion;
+    const at = pose ? m.motion.at(now) : { s: 0, x: 0 };
+    const bits = pose?.bits ?? 0;
+    return { id: m.id, car: carOf(m.look), live: onRoad(m, now), ahead: at.s - s, side: at.x - x, v: pose?.v ?? 0, gas: !!(bits & Is.Gas), horn: !!(bits & Is.Horn), crashed: m.state === 'crashed' };
+  }), game.player.v, dt);
+}
+
 /** Your own car, as the others should see it. `s`, `x`: exactly where it was drawn at that moment. */
 function pose(s: number, x: number, t: number): Omit<Pose, 'lag'> {
   const p = game.player;
@@ -335,7 +377,8 @@ function pose(s: number, x: number, t: number): Omit<Pose, 'lag'> {
   return {
     t, s, x, v: moving ? (p.s - p.prevS) / STEP : 0, a: moving && !game.crashed ? Math.max(-15, Math.min(12, p.accel)) : 0, vx: moving ? (p.x - p.prevX) / STEP : 0,
     turn: rotation.y, tilt: rotation.z, lean: body.z, pitch: body.x, steer: p.wheel,
-    bits: (p.braking || game.crashed ? Is.Braking : 0) | (game.ghost > 0 ? Is.Ghost : 0),
+    bits: (p.braking || game.crashed ? Is.Braking : 0) | (game.ghost > 0 ? Is.Ghost : 0)
+      | (moving && input.controls.gas ? Is.Gas : 0) | (moving && input.controls.horn ? Is.Horn : 0),
   };
 }
 function tellFriends(s: number, x: number, now: number): void {
@@ -363,18 +406,20 @@ function started(now: number): boolean {
   const left = Math.ceil((startAt - now) / 1000);
   if (startAt > now) {
     if (left !== count && (left <= online.countdown || count === 99)) {
-      if (left <= online.countdown) { popup(String(left)); sound.beep(); } else if (session.mates.length) popup('Waiting for the others', '', true);
+      if (left <= online.countdown) { popup(String(left)); sound.beep(); } else if (session.mates.length) { if (together) popup('Waiting for the others', '', true); }
       count = left > online.countdown ? 98 : left;
     }
     return false;
   }
   if (count < 90) { popup('Go!'); sound.beep(); }
   startAt = 0;
+  if (beside) { placeBeside(now); beside = undefined; } // loading took a while, and they drove on
   return true;
 }
 
-function joinDrive(info: SessionInfo, all = false): void {
+function joinDrive(info: SessionInfo, all = false, friend?: string): void {
   together = all;
+  beside = friend;
   document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach((d) => d.close());
   play(MAPS.find((m) => m.id === info.map) ?? MAPS[0], undefined, info);
 }
@@ -424,8 +469,8 @@ const input = new Input(ui.touch, (code) => {
     ui.hud.classList.toggle('tuning', !panel._hidden);
   }
   else if (code === 'KeyM') sound.muted = !sound.muted;
-  else if (code === 'KeyR' && state !== 'menu') restart();
-  else if (code === 'Enter' && state === 'over' && !(document.activeElement instanceof HTMLButtonElement)) restart();
+  else if (code === 'KeyR' && state !== 'menu' && !(session.info && state === 'over')) restart();
+  else if (code === 'Enter' && state === 'over' && !session.info && !(document.activeElement instanceof HTMLButtonElement)) restart();
   else if (code === 'KeyC') { rig.view = (rig.view + 1) % VIEWS.length; popup(`${VIEWS[rig.view]} view`); }
   else if (state !== 'playing' && state !== 'paused' && (code === 'BracketLeft' || code === 'BracketRight')) garage.step(code === 'BracketLeft' ? -1 : 1);
   else if (code === 'KeyP' || code === 'Escape') {
@@ -551,6 +596,7 @@ function frame(now: number): void {
   if (state === 'menu') rig.showroom(dt, x, car.length);
   else rig.update(game, visualDt, x);
   sound.update(game, state === 'playing', input.controls.gas, input.controls.horn);
+  hearFriends(s, x, dt, now);
   updateHud(dt);
   world.reflect(renderer, x);
   renderer.render(world.scene, rig.camera);
@@ -572,11 +618,10 @@ try {
   setState('menu');
   const invited = new URLSearchParams(location.search).get('join')?.toUpperCase();
   const back = session.resume(myName(), invited);
-  if (invited && !back) {
-    session.join(invited, myName());
-    if (!myName()) $<HTMLDialogElement>('party').showModal();
-  }
-  party.show();
+  returning = back && !invited;
+  invitation = invited ?? '';
+  if (invited && !back) room.askName(invited);
+  else room.show();
   requestAnimationFrame(frame);
 } catch (e) {
   console.error(e);

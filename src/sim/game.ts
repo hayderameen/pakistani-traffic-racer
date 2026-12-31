@@ -5,7 +5,7 @@ import { Player, type Controls } from './player';
 import { Potholes } from './potholes';
 import { Rng } from './rng';
 import { type Stop, YARD, yardAt } from './stops';
-import { type Friend, Traffic } from './traffic';
+import { type Body, type Friend, Traffic } from './traffic';
 import { VEHICLE_TYPES } from './vehicleTypes';
 
 export const STEP = 1 / 60;
@@ -59,6 +59,7 @@ export class Game {
   private wait = 0; // seconds until you are put back on the road
   readonly rules: GameRules;
   time = 0;
+  joinedLate = false; // did not drive the whole way, so the time does not count
   arrived = false; // reached the end of the road; the car now rolls to a stop by itself
   /** rest areas you have stopped at in this run */
   readonly visited = new Set<string>();
@@ -129,6 +130,24 @@ export class Game {
     p.x = p.prevX = own[((n >> 1) + slot) % n].x;
     p.s = p.prevS = (Math.floor(last / n) - Math.floor(slot / n)) * 8;
     for (const v of this.traffic.pool) if (v.dir === 1 && v.s > -9 && v.s < 33) v.active = false;
+  }
+
+  /** Joins a race that is already going: next to somebody, at their speed, and untouchable for a moment. */
+  dropIn(beside: { s: number; x: number }, v: number, others: readonly Body[]): void {
+    const p = this.player;
+    const lanes = this.map.lanes.filter((l) => l.dir === 1).sort((a, b) => Math.abs(a.x - beside.x) - Math.abs(b.x - beside.x));
+    const free = (x: number, s: number) => [{ ...beside, width: 1.9, length: 4.6 }, ...others]
+      .every((o) => Math.abs(o.x - x) > (o.width + p.width) / 2 + 0.2 || Math.abs(o.s - s) > (o.length + p.length) / 2 + 3);
+    let [x, s] = [lanes[0].x, beside.s];
+    search: for (let back = 0; back < 120; back += 6) {
+      for (const l of lanes) if (free(l.x, beside.s - back)) { x = l.x; s = beside.s - back; break search; }
+    }
+    p.x = p.prevX = x;
+    p.s = p.prevS = Math.max(0, s);
+    p.v = Math.min(v, this.car.tune.topSpeedKmh * KMH);
+    this.ghost = tune.respawn.untouchable;
+    this.joinedLate = true;
+    this.traffic.reset(p, true);
   }
 
   /** Friends' cars give way and push back. Each game moves only its own car, so both sides feel it. */

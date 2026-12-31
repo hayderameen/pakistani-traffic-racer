@@ -15,9 +15,20 @@ export interface Mate {
   /** What they are doing on this drive. Missing until they are on the road. */
   state?: Exclude<MateState, 'menu'>;
   motion: Motion;
+  /** Waiting for the leader to start */
+  ready: boolean;
+  /** 1 = first to reach the end of this race, 0 = not there yet */
+  place: number;
 }
-export interface SessionInfo { code: string; host: string; you: string; map: string; level: TrafficLevelId; seed: number; run: number }
-export type Problem = 'gone' | 'full' | 'busy' | 'elsewhere' | 'offline';
+export interface SessionInfo { code: string; host: string; you: string; map: string; level: TrafficLevelId; seed: number; run: number;
+  /** 'race' while anybody is on the road. `map`, `level` and `seed` belong to that race */
+  phase: 'lobby' | 'race';
+  /** What the leader has picked for the next one */
+  next: { map: string; level: TrafficLevelId };
+  /** When this race set off, on our clock (ms); Infinity while games are still loading */
+  began: number;
+}
+export type Problem = 'gone' | 'closed' | 'open' | 'full' | 'busy' | 'elsewhere' | 'offline';
 
 export interface SessionEvents {
   change(): void;
@@ -33,7 +44,7 @@ export interface SessionEvents {
 }
 
 type FromServer =
-  | (SessionInfo & { t: 'session'; key: string; players: { id: string; slot: number; name: string; away: boolean; look: Look }[] })
+  | (Omit<SessionInfo, 'began'> & { t: 'session'; key: string; since: number | null; players: Omit<Mate, 'color' | 'state' | 'motion'>[] })
   | { t: 'at'; all: [id: string, run: number, state: MateState, pose: number[]][] }
   | { t: 'cars'; id: string; run: number; at: [t: number, lag: number]; all: number[][] }
   | { t: 'pong'; c: number }
@@ -42,7 +53,11 @@ type FromServer =
   | { t: 'error'; why: Problem }
   | { t: 'wifi'; address: string | null };
 
-const KEPT = 'online'; // this tab's place in a session, so that a reload brings you back
+/** Your place in a session, so that you come back to it: after a reload (this tab) or when you open the game again. */
+const KEPT = 'online';
+const kept = (store: Storage): { code: string; key: string } | undefined => {
+  try { const k = JSON.parse(store.getItem(KEPT) ?? '') as { code: string; key: string }; return k.code && k.key ? k : undefined; } catch { return undefined; }
+};
 
 /** Your side of a co-op session: connects, reconnects when the signal drops, and knows where everybody is. */
 export class Session {
@@ -80,20 +95,28 @@ export class Session {
     this.leave();
     this.open(() => ({ t: 'join', code, name }));
   }
-  /** After a reload: takes your old place again. False if there is none, or you were invited to another session. */
+  /** Takes your old place again. False if there is none, or you were invited to another session. */
   resume(name: string, invited?: string): boolean {
-    try {
-      const { code, key } = JSON.parse(sessionStorage.getItem(KEPT) ?? '') as { code: string; key: string };
-      if (!code || (invited && invited !== code)) return false;
-      this.open(() => ({ t: 'join', code, key, name }));
-      return true;
-    } catch { return false; }
+    const here = kept(sessionStorage);
+    const old = here ?? kept(localStorage);
+    if (!old || (invited && invited !== old.code)) return false;
+    this.open(() => ({ t: 'join', ...old, name, soft: !here }));
+    return true;
   }
   leave(): void {
     this.send({ t: 'leave' });
     this.forget();
   }
   rename(name: string): void { this.send({ t: 'name', name }); }
+  /** Leader: shows the others what you have picked so far. */
+  plan(map: string, level: TrafficLevelId): void { this.send({ t: 'plan', map, level }); }
+  /** Ready to set off as soon as the leader starts. */
+  want(on: boolean): void { this.send({ t: 'want', on }); }
+  /** Leader: ends the session for everybody. */
+  close(): void {
+    this.send({ t: 'close' });
+    this.forget();
+  }
   start(map: string, level: TrafficLevelId): void { this.send({ t: 'start', map, level }); }
 
   ready(): void { if (this.info) this.send({ t: 'ready', run: this.info.run }); }
@@ -125,15 +148,23 @@ export class Session {
     return true;
   }
 
-  private forget(): void {
+  /** `keep`: your place is still good, so try it again next time. 'other': another tab has it now. */
+  private forget(keep: boolean | 'other' = false): void {
     clearTimeout(this.retry);
     const old = this.socket;
     this.socket = this.info = this.hello = undefined;
     this.players = [];
     this.connected = false;
-    this.key = this.last = '';
     this.tries = 0;
-    sessionStorage.removeItem(KEPT);
+    if (keep === 'other') sessionStorage.removeItem(KEPT);
+    else if (!keep) {
+      const { key } = this;
+      const mine = kept(sessionStorage)?.key;
+      sessionStorage.removeItem(KEPT);
+      const known = kept(localStorage)?.key; // another tab may have a place of its own there
+      if (known && (known === key || known === mine || !(key || mine))) localStorage.removeItem(KEPT);
+    }
+    this.key = this.last = '';
     old?.close();
   }
 
@@ -146,7 +177,7 @@ export class Session {
       if (socket !== this.socket) return; // replaced, or you left
       this.connected = false;
       if (++this.tries > (this.info ? 12 : 2)) {
-        this.forget();
+        this.forget(true);
         this.events.problem('offline');
         return;
       }
@@ -159,7 +190,7 @@ export class Session {
 
   private receive(m: FromServer): void {
     if (m.t === 'wifi') { this.wifi = m.address; return; }
-    if (m.t === 'error') { this.forget(); this.events.problem(m.why); return; }
+    if (m.t === 'error') { this.forget(m.why === 'elsewhere' ? 'other' : m.why === 'open'); this.events.problem(m.why); return; }
     const now = performance.now();
     if (m.t === 'pong') {
       this.trips = [...this.trips.slice(-7), (now - m.c) / 2];
@@ -184,13 +215,19 @@ export class Session {
       this.events.cars(p, p.motion.clock.age(m.at[0], m.at[1] + this.lag, now), m.all);
       return;
     }
-    if (m.t === 'go') { if (m.run === this.info?.run) this.events.go(Math.max(0, m.in - this.lag)); return; }
+    if (m.t === 'go') {
+      if (m.run !== this.info?.run) return;
+      const wait = Math.max(0, m.in - this.lag);
+      if (this.info.began === Infinity) { this.info.began = now + wait; this.events.change(); }
+      this.events.go(wait);
+      return;
+    }
     if (m.t === 'start') { if (this.info) this.events.start(this.info); return; }
 
     const first = !this.info;
     const before = this.players;
     const sameRun = this.info?.run === m.run;
-    this.info = { code: m.code, host: m.host, you: m.you, map: m.map, level: m.level, seed: m.seed, run: m.run };
+    this.info = { code: m.code, host: m.host, you: m.you, map: m.map, level: m.level, seed: m.seed, run: m.run, phase: m.phase, next: m.next, began: m.since === null ? Infinity : now - m.since };
     this.players = m.players.map((p) => {
       const old = sameRun ? before.find((q) => q.id === p.id) : undefined;
       return { ...p, color: online.colors[p.slot], state: old?.state, motion: old?.motion ?? new Motion() };
@@ -200,7 +237,7 @@ export class Session {
     this.tries = 0;
     this.last = ''; // tell a new or returned player where you are
     this.key = m.key;
-    sessionStorage.setItem(KEPT, JSON.stringify({ code: m.code, key: m.key }));
+    for (const store of [sessionStorage, localStorage]) store.setItem(KEPT, JSON.stringify({ code: m.code, key: m.key }));
     if (!first) {
       for (const p of this.players) if (!before.some((q) => q.id === p.id)) this.events.joined(p);
       for (const p of before) if (!this.players.some((q) => q.id === p.id)) this.events.left(p);

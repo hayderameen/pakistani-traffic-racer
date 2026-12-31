@@ -1,7 +1,8 @@
-import { tune } from '../config';
+import { online, tune } from '../config';
 import type { CarType } from '../sim/cars';
 import type { Game } from '../sim/game';
 import { EngineVoice } from './engineSound';
+import { FriendVoice, type Heard } from './friendSound';
 
 /** All sounds are generated in code for now, so there are no audio files to load. */
 export class Sound {
@@ -18,6 +19,7 @@ export class Sound {
   private wind!: GainNode;
   private horn!: GainNode;
   private noise!: AudioBuffer;
+  private friends = new Map<string, FriendVoice>();
 
   /** Browsers only allow sound after a tap or key press, so this is called from the menu. */
   start(): void {
@@ -93,6 +95,16 @@ export class Sound {
     this.squeal.gain.setTargetAtTime(slip * s.tyres, now, 0.05);
     this.wind.gain.setTargetAtTime((kmh / 200) ** 2 * s.wind, now, 0.1);
     this.horn.gain.setTargetAtTime(live && horn ? s.horn * 0.25 : 0, now, 0.01);
+  }
+
+  /** Friends' cars around you. `mine`: your own speed in m/s. */
+  hearFriends(list: readonly Heard[], mine: number, dt: number): void {
+    if (!this.ctx) return;
+    for (const [id, f] of this.friends) if (!list.some((h) => h.id === id && h.car === f.car)) { f.stop(); this.friends.delete(id); }
+    const missing = list.find((h) => !this.friends.has(h.id)); // building an engine takes a moment, so one at a time
+    if (missing) this.friends.set(missing.id, new FriendVoice(this.ctx, missing.car, this.noise, this.out));
+    const near = list.filter((h) => h.live).sort((a, b) => Math.abs(a.ahead) - Math.abs(b.ahead)).slice(0, online.voices);
+    for (const h of list) this.friends.get(h.id)?.update(h, mine, dt, near.includes(h));
   }
 
   /** The M-Tag reader at a toll booth */

@@ -13,7 +13,7 @@ export interface Pose {
   steer: number;
   bits: number;
 }
-export const enum Is { Braking = 1, Ghost = 2, Horn = 4 }
+export const enum Is { Braking = 1, Ghost = 2, Horn = 4, Gas = 8 }
 
 const KEYS = ['t', 'lag', 's', 'x', 'v', 'a', 'vx', 'turn', 'tilt', 'lean', 'pitch', 'steer', 'bits'] as const;
 const DIGITS = [0, 0, 2, 2, 2, 1, 2, 3, 2, 3, 3, 2, 0];

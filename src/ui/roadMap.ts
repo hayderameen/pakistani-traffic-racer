@@ -5,7 +5,8 @@ import { PLACES, RIVERS, saltRange } from '../sim/m2';
 import type { Mate } from '../online/session';
 import { bendAt, type RoadMap } from '../sim/maps';
 import { VEHICLE_TYPES } from '../sim/vehicleTypes';
-import { gapText, initial } from './party';
+import { gapText } from './party';
+import { initial } from './room';
 
 const FONT = '"Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const GAP = 12; // metres between two points of the drawn road

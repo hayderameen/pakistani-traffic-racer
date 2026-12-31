@@ -19,12 +19,18 @@ Phones show touch buttons.
 
 ## Playing with friends
 
-Press **Play with friends** on the menu, copy the link and send it. Whoever opens it is in your session (up to 8 players).
-You pick the road and traffic, and everybody starts together after a 3, 2, 1. Latecomers can press **Join the drive**.
+Press **Play with friends** on the menu and type your name: that opens your party room. Copy the link and send it.
+Whoever opens it types a name, picks a car and is in the room with you (up to 8 players).
+
+- **You lead.** You pick the road and traffic and press **Start race**. Everybody who pressed **Ready to go** sets off with you after a 3, 2, 1.
+- **Joining later.** While a race is on, the room shows where everybody is. Pick **From the start** or a friend, and **Go** puts you on the road beside them, already driving.
+- **Coming back.** Open the game again and you are back in your room, for up to an hour (`keepSessionMinutes`). If you are away, somebody else leads until you return.
+- **Ending it.** **Close session** ends it for everybody. Then the normal menu is back.
+
 Each player has a colour, shown on the line at the top, on the map at the bottom and in the list on the left.
 
 You see each other's real cars on the road, with their own paint, number plate and name above them. The list on the left shows
-who leads. Players near each other meet the same traffic. Friends' cars push you but never crash you. If you pause, your car
+who leads. You hear their engines, horns and crashes from where they are. Players near each other meet the same traffic. Friends' cars push you but never crash you. If you pause, your car
 disappears for the others until you are back.
 
 Who can open your link depends on where the game runs:
@@ -41,6 +47,18 @@ To put it on the internet, use any host that runs Node 22.18 or newer and allows
 - Start command: `npm start`
 
 The port comes from the host's `PORT` setting, and `/health` answers "ok" for its checks. Run one copy only: sessions live in its memory, so they end when it restarts.
+
+### How much internet it uses
+
+Measured with real games driving close together, including the overhead of an encrypted connection:
+
+| Players | Each player receives | Each player sends |
+|---|---|---|
+| 2 | 0.12 Mbit/s | 0.12 Mbit/s |
+| 4 | 0.32 Mbit/s | 0.12 Mbit/s |
+| 8 | 0.64 Mbit/s, about 290 MB an hour | 0.11 Mbit/s, about 50 MB an hour |
+
+A full room makes the server send about 5 Mbit/s. To use less, lower `updatesPerSecond` or `trafficPerSecond`.
 
 The server (`server/`) only passes messages on. Each vehicle in traffic is run by the game of the nearest player. Limits and marker colours are under `online` in `src/config.ts`.
 
@@ -125,6 +143,7 @@ braking, handling, body roll, stability and engine sound.
 | Different engine note | that car's `engine` block: `grunt` = low chesty growl, `bark` = louder and more open exhaust, `pops` = crackle and `bangs` = big bangs on lift-off and gear changes, `gearbox` = how changes feel, `knock` = diesel clatter, `electric` = hybrid motor |
 | A car copes better or worse with potholes | that car's `suspension` |
 | Engines louder or quieter overall | `sound.engine` |
+| Friends' cars louder or quieter | `sound.friends`, and `earshot` under `online` |
 
 ### Real figures used
 
