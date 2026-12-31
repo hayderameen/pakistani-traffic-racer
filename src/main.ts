@@ -342,6 +342,7 @@ function meetFriends(now: number): void {
     f.length = type.length;
     f.live = onRoad(m, now);
     f.solid = f.live && !(m.motion.pose!.bits & Is.Ghost);
+    f.fresh = f.live && !!(m.motion.pose!.bits & Is.Fresh);
     if (f.live) { Object.assign(f, m.motion.at(now)); f.v = m.motion.pose!.v; }
   });
 }
@@ -377,7 +378,7 @@ function pose(s: number, x: number, t: number): Omit<Pose, 'lag'> {
   return {
     t, s, x, v: moving ? (p.s - p.prevS) / STEP : 0, a: moving && !game.crashed ? Math.max(-15, Math.min(12, p.accel)) : 0, vx: moving ? (p.x - p.prevX) / STEP : 0,
     turn: rotation.y, tilt: rotation.z, lean: body.z, pitch: body.x, steer: p.wheel,
-    bits: (p.braking || game.crashed ? Is.Braking : 0) | (game.ghost > 0 ? Is.Ghost : 0)
+    bits: (p.braking || game.crashed ? Is.Braking : 0) | (game.ghost > 0 ? Is.Ghost : 0) | (traffic?.fresh ? Is.Fresh : 0)
       | (moving && input.controls.gas ? Is.Gas : 0) | (moving && input.controls.horn ? Is.Horn : 0),
   };
 }

@@ -84,7 +84,7 @@ export class RoomView {
       if (session.host && info.phase === 'lobby' && info.next.level !== trafficLevel) session.plan(info.next.map, trafficLevel);
       if (this.beside && !session.mates.some((m) => m.id === this.beside && driving(m))) this.beside = undefined;
     }
-    const now = JSON.stringify([mode, this.problem, this.quiet, this.beside, this.planning, this.closing, session.connected, session.wifi, info && { ...info, began: isFinite(info.began) },
+    const now = JSON.stringify([mode, this.problem, this.quiet, String(this.beside), this.planning, this.closing, session.connected, session.wifi, info && { ...info, began: isFinite(info.began) },
       session.players.map(({ motion: _, ...p }) => p)]);
     if (now === this.drawn) return;
     this.drawn = now;

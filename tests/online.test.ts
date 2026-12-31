@@ -203,6 +203,16 @@ describe('where a friend is right now', () => {
     expect(r.worst).toBeLessThan(1);
     expect(r.jump).toBeLessThan(0.12);
   });
+  it('is still seen after they reload the page, or their phone slept for a moment', () => {
+    for (const theirs of [(ms: number) => (ms < 5000 ? ms + 500000 : ms - 4000), (ms: number) => (ms < 5000 ? ms + 500000 : ms + 498000)]) {
+      const motion = new Motion();
+      for (let ms = 0; ms < 12000; ms += 66) {
+        motion.set({ t: theirs(ms), lag: 40, s: ms * 0.03, x: 0, v: 30, a: 0, vx: 0, turn: 0, tilt: 0, lean: 0, pitch: 0, steer: 0, bits: 0 }, 40, ms + 80);
+        expect(motion.fresh(ms + 80)).toBe(true);
+        if (ms > 9000) expect(Math.abs(motion.at(ms + 80).s - (ms + 80) * 0.03)).toBeLessThan(0.5);
+      }
+    }
+  });
   it('gives up after a while without news', () => {
     const motion = new Motion();
     motion.set({ t: 0, lag: 0, s: 100, x: 0, v: 40, a: 0, vx: 0, turn: 0, tilt: 0, lean: 0, pitch: 0, steer: 0, bits: 0 }, 0, 500);

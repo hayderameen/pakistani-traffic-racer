@@ -207,3 +207,47 @@ describe('joining a race beside a friend', () => {
     expect(g.player.s).toBeGreaterThanOrEqual(0);
   });
 });
+
+it('somebody who joins beside you sees your traffic, and none of yours disappears', () => {
+  for (const map of MAPS) for (const seed of [3, 8]) {
+    const make = (slot: number) => { const g = new Game(map, CARS[3], seed, {}, trafficLevels.normal); return { g, shared: new SharedTraffic(g, slot, false), slot }; };
+    const own = map.lanes.filter((l) => l.dir === 1);
+    const host = make(0);
+    let late: ReturnType<typeof make> | undefined;
+    const post: { at: number; to: typeof host; from: typeof host; rows: number[][]; fresh: boolean }[] = [];
+    const meet = (me: typeof host, o: typeof host, fresh = false) => {
+      const p = o.g.player;
+      me.g.friends.splice(0, 9, { slot: o.slot, s: p.s, x: p.x, v: p.v, width: 1.8, length: 4.6, live: true, solid: false, fresh });
+    };
+    const view = (q: typeof host) => new Set(active(q.g).filter((v) => v.s > q.g.player.s - (v.dir === 1 ? 100 : 30) && v.s < q.g.player.s + 450).map((v) => v.id));
+    let vanished = 0;
+    for (let i = 0; i < 60 * 24; i++) {
+      const time = i * STEP;
+      if (i === 60 * 20) {
+        late = make(1);
+        meet(late, host);
+        late.g.dropIn({ s: host.g.player.s, x: host.g.player.x }, 28, []);
+        late.shared.refresh();
+      }
+      for (const me of late ? [host, late] : [host]) {
+        const o = me === host ? late : host;
+        if (o) meet(me, o, o.shared.fresh);
+        me.g.ghost = 9;
+        me.g.player.v = 28;
+        me.g.player.x = me.g.player.prevX = own[me.slot].x;
+        me.g.step({ steer: 0, gas: false, brake: false, horn: false });
+        const rows = o && i % 12 === me.slot * 5 ? me.shared.report() : null;
+        if (rows) post.push({ at: time + DELAY, to: o!, from: me, rows, fresh: me.shared.fresh });
+      }
+      while (post.length && post[0].at <= time) {
+        const m = post.shift()!;
+        const before = view(m.to);
+        m.to.shared.receive(m.to.g.friends[0], DELAY, m.rows);
+        if (m.to === host) for (const id of before) if (id && !view(host).has(id)) vanished++;
+      }
+    }
+    expect(vanished, `${map.id} ${seed}`).toBe(0);
+    const [mine, theirs] = [view(host), view(late!)];
+    expect([...mine].filter((id) => theirs.has(id)).length / mine.size).toBeGreaterThan(0.9);
+  }
+});

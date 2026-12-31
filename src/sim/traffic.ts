@@ -65,6 +65,7 @@ export interface Friend extends Body {
   slot: number;
   live: boolean; // on the road, and we know where
   solid: boolean; // can be touched
+  fresh?: boolean; // has just joined, and takes over our traffic as it is
 }
 const LOST = 1; // seconds without news from its owner after which a vehicle is ours
 

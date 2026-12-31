@@ -62,7 +62,8 @@ class FriendCar {
   private async load(type: CarType): Promise<void> {
     const ticket = ++this.loading;
     const model = await loadRealCar(type, this.paint).catch(() => loadRealCar({ ...type, model: 'corolla' }, this.paint)).catch(() => undefined);
-    if (!model || ticket !== this.loading) { model?.dispose(); return; }
+    if (ticket !== this.loading) { model?.dispose(); return; }
+    if (!model) { setTimeout(() => { if (ticket === this.loading) void this.load(type); }, 3000); return; } // bad signal: a friend must never stay invisible
     this.car.clear();
     this.shell.clear();
     this.model?.dispose();

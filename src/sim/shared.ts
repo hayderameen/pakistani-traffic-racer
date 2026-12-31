@@ -22,6 +22,8 @@ export class SharedTraffic {
   private known = new Map<number, Vehicle>();
   private listed = new Set<number>();
 
+  private refreshed = -Infinity;
+
   /** `together`: everybody starts at the same moment with the same traffic, so it can be given the same numbers. */
   constructor(private game: Game, private slot: number, together: boolean) {
     game.traffic.slot = slot;
@@ -36,7 +38,10 @@ export class SharedTraffic {
   refresh(): void {
     if (this.near().length) for (const v of this.game.traffic.pool) v.active = false;
     this.met.clear();
+    this.refreshed = this.game.traffic.clock;
   }
+  /** We are taking over the friends' traffic, so they must not drop any of it for ours. */
+  get fresh(): boolean { return this.game.traffic.clock - this.refreshed < NEW + 2; }
 
   /** What to tell the others about, or null if nobody is close enough. */
   report(): number[][] | null {
@@ -112,7 +117,7 @@ export class SharedTraffic {
       if (!v.active || listed.has(v.id)) continue;
       if (v.owner === from.slot) v.active = false;
       // The first time we meet, each keeps the traffic nearest to them, or there would be twice as much
-      else if (first && v.owner < 0 && v.s > from.s + BEHIND && v.s < from.s + SPAWN_AHEAD && Math.abs(v.s - from.s) < Math.abs(v.s - player.s)) v.active = false;
+      else if (first && !from.fresh && v.owner < 0 && v.s > from.s + BEHIND && v.s < from.s + SPAWN_AHEAD && Math.abs(v.s - from.s) < Math.abs(v.s - player.s)) v.active = false;
     }
   }
 
