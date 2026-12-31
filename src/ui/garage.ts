@@ -5,7 +5,7 @@ const BARS: [string, (c: CarType) => number][] = [
   ['Speed', (c) => (c.tune.topSpeedKmh - 100) / 150],
   ['Acceleration', (c) => (21 - c.tune.zeroTo100) / 17],
   ['Braking', (c) => (c.tune.braking - 9) / 8],
-  ['Handling', (c) => (c.tune.sideSpeed * c.tune.grip * c.tune.steerResponse) / 1050],
+  ['Handling', (c) => (c.tune.grip * c.tune.steerResponse) / 11.5],
   ['Stability', (c) => c.tune.stability / 3 / Math.max(0.6, c.tune.bodyRoll) ** 0.3],
 ];
 

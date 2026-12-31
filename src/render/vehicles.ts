@@ -53,9 +53,6 @@ export class VehicleView {
   private tilt = 0;
   private tumble = 0;
   private rest = 0; // angle it finally lies at
-  private pitch = 0;
-  private pitchSoon = 0;
-  private corner = 0;
   private spin = 0;
   private wheelTurn = 0;
   private shadowTexture = softShadow();
@@ -181,7 +178,7 @@ export class VehicleView {
       this.shadows.setMatrixAt(shadows++, M);
     }
 
-    this.updateCar(game, dt, playerX);
+    this.updateCar(game, k, dt, playerX);
     M.compose(P.set(playerX, 0, 0), Q.setFromAxisAngle(UP, this.car.rotation.y), S.set(game.player.width * 1.5, 1, game.player.length * 1.17));
     this.shadows.setMatrixAt(shadows++, M);
 
@@ -218,20 +215,15 @@ export class VehicleView {
     }
   }
 
-  private updateCar(game: Game, dt: number, x: number): void {
+  private updateCar(game: Game, k: number, dt: number, x: number): void {
     const p = game.player;
     const roll = tune.rollover;
-    const ease = 1 - Math.exp(-9 * dt);
-    const soft = p.v < 0.1 && p.accel < 0 ? 0 : p.accel; // standing still with the brake on
-    this.pitchSoon += (soft * 0.0028 * p.car.tune.bodyRoll - this.pitchSoon) * ease;
-    this.pitch += (this.pitchSoon - this.pitch) * ease;
-    this.corner += (Math.max(-9, Math.min(9, p.corner)) - this.corner) * (1 - Math.exp(-4 * dt));
     if (game.crashed && !game.rolled) this.spin += game.crashSpin * p.v * 0.11 * dt;
 
     // Body leaning on its springs while all four wheels stay down
-    const rock = roll.rocking + (1 - roll.rocking) * Math.min(1, Math.max(0, p.instability * 1.6 - 0.6));
-    const lean = Math.max(-0.2, Math.min(0.2, p.lean * 0.085 * rock + this.corner * 0.009 * roll.bendLean * p.car.tune.bodyRoll));
-    this.shell.rotation.set(this.pitch - Math.max(-0.09, Math.min(0.09, p.dive)), 0, lean);
+    const rock = Math.min(1, Math.max(0, p.instability * 1.6 - 0.6)); // on top of that, about to roll over
+    const lean = Math.max(-0.2, Math.min(0.2, p.roll + p.lean * 0.06 * rock));
+    this.shell.rotation.set(p.pitch - Math.max(-0.09, Math.min(0.09, p.dive)), 0, lean);
     this.shell.position.y = Math.max(-0.07, Math.min(0.16, p.heave));
     this.shell.position.x = -Math.sin(lean) * 0.35; // leans about a point near the axles
 
@@ -254,11 +246,11 @@ export class VehicleView {
     const up = (p.width / 2) * sn + centre * c;
     const a = this.tilt * p.tipSide;
     this.car.rotation.order = 'YXZ';
-    this.car.rotation.set(0, -p.yaw * 1.15 + this.spin, a);
+    this.car.rotation.set(0, -lerp(p.prevYaw, p.yaw, k) + this.spin, a);
     this.car.position.set(x + Math.sin(a) * centre, up - Math.cos(a) * centre, 0);
 
     this.wheelTurn = (this.wheelTurn - (p.v * dt) / this.wheelRadius) % (Math.PI * 2);
-    for (const w of this.wheels) w.object.rotation.set(this.wheelTurn, w.front ? -p.steer * 0.35 : 0, 0);
+    for (const w of this.wheels) w.object.rotation.set(this.wheelTurn, w.front ? -p.wheel : 0, 0);
     // Flickers while nothing can touch it
     this.car.visible = game.ghost <= 0 || (game.ghost * tune.respawn.blinksPerSecond) % 1 > 0.4;
     playerBrake.value = p.braking || game.crashed ? 1 : 0;
@@ -266,7 +258,7 @@ export class VehicleView {
   }
 
   resetCar(): void {
-    this.spin = this.corner = this.pitchSoon = this.pitch = this.tilt = this.tumble = this.rest = 0;
+    this.spin = this.tilt = this.tumble = this.rest = 0;
   }
 
   dispose(): void {

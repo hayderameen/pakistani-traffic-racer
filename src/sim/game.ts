@@ -189,7 +189,7 @@ export class Game {
       const dx = v.x - p.x;
       const ds = v.s - p.s;
       const prevDs = v.prevS - p.prevS;
-      const halfW = (type.width + p.width) / 2;
+      const halfW = (type.width + p.width * Math.cos(p.yaw) + p.length * 0.8 * Math.abs(Math.sin(p.yaw))) / 2; // a car at an angle is wider
       const halfL = (type.length + p.length) / 2;
 
       // Slightly smaller than the bodywork, so a paint-scraping pass counts as a pass.
@@ -222,7 +222,7 @@ export class Game {
     if (v.dir === 1 && (alongside || overW < 0.22)) {
       // Side-swipe: shoved away, some speed lost.
       p.x -= side * overW;
-      p.vx = -side * 3;
+      p.shove(-side * 3);
       if (this.bumpCooldown <= 0) p.v *= 1 - tune.scoring.sideSwipeSpeedLoss;
       this.bump();
     } else if (ds < 0) {
@@ -233,7 +233,7 @@ export class Game {
       this.crashSpin = -side;
       p.s -= overL;
       p.v *= 0.4;
-      p.vx = -side * 3;
+      p.shove(-side * 3);
       v.wrecked = true;
       v.v = v.dir === 1 ? v.v + closing * 0.3 : v.v * 0.2;
       this.crash();

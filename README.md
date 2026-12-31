@@ -25,8 +25,14 @@ Paint colours, including your own car's, are in the same file under `looks`.
 
 | If it feels... | Change |
 |---|---|
-| Steering too twitchy / too slow | that car's `sideSpeed`, `steerResponse` under `cars` |
-| Floaty, like ice | raise that car's `grip` under `cars` |
+| Steering too twitchy / too slow | that car's `steerResponse` under `cars` |
+| Lane changes too slow, or cars run wide in bends | raise `driving.gripScale` (all cars) or that car's `grip` |
+| Car feels too heavy or too light | `driving.weight` (all cars) |
+| Brakes too weak or too strong | `driving.brakeScale` (all cars) or that car's `braking` |
+| Turns too sharp when slow | lower `driving.slowTurnForce`, `driving.maxAngle` |
+| Straightens up too slowly or too quickly when you let go | `driving.straighten` (higher = quicker), `driving.wheelReturn` (seconds) |
+| Too much or too little lean and nose-dive | `body.leanPerG`, `body.divePerG`; bouncier = lower `body.damping` |
+| Camera swings too much or too little in turns | `camera.turnWith`, `camera.turnTime` |
 | Hard to judge gaps | raise `camera.height`, `camera.distance` |
 | Not fast enough | raise `camera.fov`, `camera.fovAtSpeed`, or lower `camera.height` |
 | Too empty / too crowded | `traffic.densityStart`, `traffic.densityMax` |
@@ -83,7 +89,7 @@ braking, handling, body roll, stability and engine sound.
 |---|---|
 | One car tips too easily / never tips | that car's `stability` (higher = safer) |
 | More or less leaning | that car's `bodyRoll` |
-| All cars safer or more dangerous | `rollover.startsAtKmh`, `rollover.fullAtKmh`, `rollover.tipTime` |
+| All cars safer or more dangerous | `rollover.startsAtKmh`, `rollover.fullAtKmh`, `rollover.tipTime`, `rollover.push` |
 | Leaning but no rolling over at all | `rollover.enabled` = 0 |
 | Different engine note | that car's `engine` block: `grunt` = low chesty growl, `bark` = louder and more open exhaust, `pops` = crackle and `bangs` = big bangs on lift-off and gear changes, `gearbox` = how changes feel, `knock` = diesel clatter, `electric` = hybrid motor |
 | A car copes better or worse with potholes | that car's `suspension` |
@@ -177,12 +183,13 @@ Other game modes can turn this off: `new Game(..., { respawn: false })`.
 
 ## Steering in bends and the camera
 
-Bends push the car outwards, more the faster you go, so you have to steer through them. In the chase view the camera moves sideways with the car.
+**How cars drive** (`src/sim/player.ts`): the front tyres turn the nose, the rear tyres follow, and the car goes where it points. Each axle has limited grip;
+braking uses some of it up and shifts weight forward. Steering is limited by speed and grip, and stability control catches slides, so keyboard and touch stay easy. Let go and the car carries on where it points, lining up with the road over a second or so; steer back to straighten sooner.
+Bends push the car outwards, more the faster you go: slow to about 110 km/h for the tightest one in the Salt Range. The camera swings round with the car.
 
 | What you want | What to change in `src/config.ts` |
 |---|---|
 | Less or more steering needed in bends | `driving.curvePull` (0 = the car follows the road by itself) |
-| The body rocks or leans too much or too little | `rollover.rocking`, `rollover.bendLean` |
 | A buzz at high speed, for drama | `camera.speedShake` (0 = none) |
 | Shake from crashes and potholes | `camera.shake` |
 | How much and how softly the camera reacts to gas and brake | `camera.pedalMove`, `camera.pedalEase` |

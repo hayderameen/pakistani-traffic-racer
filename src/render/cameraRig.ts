@@ -11,6 +11,8 @@ export class CameraRig {
   private x = 0;
   private look = 0;
   private glance = 0;
+  private turn = 0; // radians the camera has swung round with the car, and how fast it is swinging
+  private turnSpeed = 0;
   private fov = 60;
   private jolt = 0;
   private push = 0; // pedal force, smoothed twice so it neither jumps nor starts abruptly
@@ -19,7 +21,7 @@ export class CameraRig {
 
   snap(x: number): void {
     this.x = this.look = x * (this.view === 1 ? tune.camera.sideFollow : 1);
-    this.glance = 0;
+    this.glance = this.turn = this.turnSpeed = 0;
     this.jolt = this.push = this.pushSoon = 0;
   }
   hit(strength: number): void {
@@ -64,13 +66,24 @@ export class CameraRig {
     this.pushSoon += ((game.crashed || p.v < 0.1 ? 0 : p.accel) - this.pushSoon) * soft;
     this.push += (this.pushSoon - this.push) * soft;
 
+    // Swings round with the way the car is really going: a spring that never overshoots
+    const heading = Math.atan2(p.vx, Math.max(p.v, 4)) * (p.v < 4 ? p.v / 4 : 1);
+    const w = 2 / Math.max(0.03, bonnet ? 0.04 : t.turnTime);
+    const goal = bonnet ? p.yaw : game.crashed ? this.turn : heading * t.turnWith;
+    const hold = Math.exp(-w * dt); // exact at any frame rate
+    const off = this.turn - goal;
+    const pull = (this.turnSpeed + w * off) * dt;
+    this.turn = goal + (off + pull) * hold;
+    this.turnSpeed = (this.turnSpeed - w * pull) * hold;
+
     const cam = this.camera;
     const { length, height: tall } = game.car; // the bonnet camera sits just ahead of the windscreen, whatever the car
     const dist = bonnet ? -length * 0.21 : t.distance * (high ? 1.45 : 1) + this.push * t.pedalMove;
     const height = bonnet ? tall * 0.86 : t.height * (high ? 1.9 : 1);
-    cam.position.set(this.x + sx, height + sy, dist);
-    cam.lookAt(this.look + this.glance + sx * 0.5, bonnet ? 1.1 : t.lookHeight, -t.lookAhead);
-    cam.rotateZ(-p.vx * 0.0022);
+    const sin = Math.sin(this.turn), cos = Math.cos(this.turn);
+    cam.position.set(this.x - sin * dist + sx, height + sy, cos * dist);
+    const aside = this.glance + sx * 0.5;
+    cam.lookAt(this.look + sin * t.lookAhead + cos * aside, bonnet ? 1.1 : t.lookHeight, sin * aside - cos * t.lookAhead);
 
     const portrait = cam.aspect < 1 ? 14 : 0;
     const wanted = t.fov + portrait + t.fovAtSpeed * fast ** 1.4;

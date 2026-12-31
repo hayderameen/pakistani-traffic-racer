@@ -1,3 +1,4 @@
+import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { KMH, tune } from '../src/config';
 import { CameraRig } from '../src/render/cameraRig';
@@ -67,7 +68,9 @@ describe('chase camera', () => {
     for (let i = 0; i < 60 * 9; i++) {
       g.step(each(g, i));
       rig.update(g, 1 / 60, p.x);
-      out.push({ z: rig.camera.position.z, side: rig.camera.position.x - p.x, fov: rig.camera.fov });
+      rig.camera.updateMatrixWorld();
+      const seen = new Vector3(p.x, 1, 0).project(rig.camera).x; // where on the screen the car is: 0 = middle, 1 = edge
+      out.push({ z: rig.camera.position.z, side: seen, fov: rig.camera.fov });
     }
     return out;
   };
@@ -82,9 +85,9 @@ describe('chase camera', () => {
     }
   });
 
-  it('moves sideways exactly with the car, without buzzing at speed', () => {
+  it('keeps the car in the middle of the screen in a swerve, without buzzing at speed', () => {
     const f = frames((_, i) => ({ ...idle, gas: true, steer: i > 60 && i < 85 ? 1 : i > 160 && i < 185 ? -1 : 0 }));
     expect(tune.camera.speedShake).toBe(0);
-    for (const q of f) expect(Math.abs(q.side)).toBeLessThan(1e-6);
+    for (const q of f) expect(Math.abs(q.side)).toBeLessThan(0.02);
   });
 });

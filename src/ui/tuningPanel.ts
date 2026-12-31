@@ -4,7 +4,7 @@ import { cars, tune, vehicleTuning } from '../config';
 export interface Stats { fps: number; drawCalls: number; triangles: number; vehicles: number }
 
 const NAMES: Record<string, string> = {
-  driving: 'Driving (all cars)', rollover: 'Body roll and rolling over', camera: 'Camera', traffic: 'Traffic', scoring: 'Scoring and crashes', sound: 'Sound',
+  driving: 'Driving (all cars)', rollover: 'Rolling over', body: 'Suspension', camera: 'Camera', traffic: 'Traffic', scoring: 'Scoring and crashes', sound: 'Sound',
   potholes: 'Potholes', respawn: 'After a crash', toll: 'Toll plazas', hud: 'Map and dashboard',
 };
 

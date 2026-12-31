@@ -89,7 +89,7 @@ export class Sound {
     if (live && !gas && this.gasWas && this.boost > 0.5 && e.turbo > 0.3) this.burst(1900, 0.28, 0.22 * e.turbo);
     this.gasWas = gas;
     // Tyres complain as the car gets unstable
-    const slip = live ? Math.max(0, Math.min(1, game.player.instability) - 0.45) : 0;
+    const slip = live ? Math.min(0.6, Math.max(Math.min(1, game.player.instability) - 0.45, game.player.strain * 0.35)) : 0;
     this.squeal.gain.setTargetAtTime(slip * s.tyres, now, 0.05);
     this.wind.gain.setTargetAtTime((kmh / 200) ** 2 * s.wind, now, 0.1);
     this.horn.gain.setTargetAtTime(live && horn ? s.horn * 0.25 : 0, now, 0.01);
