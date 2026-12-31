@@ -20,7 +20,7 @@ Phones show touch buttons.
 ## Playing with friends
 
 Press **Play with friends** on the menu and type your name: that opens your party room. Copy the link and send it.
-Whoever opens it types a name, picks a car and is in the room with you (up to 8 players).
+Whoever opens it types a name, picks a car and is in the room with you (up to 12 players).
 
 - **You lead.** You pick the road and traffic and press **Start race**. Everybody who pressed **Ready to go** sets off with you after a 3, 2, 1.
 - **Joining later.** While a race is on, the room shows where everybody is. Pick **From the start** or a friend, and **Go** puts you on the road beside them, already driving.
@@ -30,7 +30,7 @@ Whoever opens it types a name, picks a car and is in the room with you (up to 8 
 Each player has a colour, shown on the line at the top, on the map at the bottom and in the list on the left.
 
 You see each other's real cars on the road, with their own paint, number plate and name above them. The list on the left shows
-who leads. You hear their engines, horns and crashes from where they are. Players near each other meet the same traffic. Friends' cars push you but never crash you. If you pause, your car
+who leads; on a small screen it keeps to the leader and the players nearest you. You hear their engines, horns and crashes from where they are. Players near each other meet the same traffic. Friends' cars push you but never crash you. If you pause, your car
 disappears for the others until you are back.
 
 Who can open your link depends on where the game runs:
@@ -57,8 +57,9 @@ Measured with real games driving close together, including the overhead of an en
 | 2 | 0.12 Mbit/s | 0.12 Mbit/s |
 | 4 | 0.32 Mbit/s | 0.12 Mbit/s |
 | 8 | 0.64 Mbit/s, about 290 MB an hour | 0.11 Mbit/s, about 50 MB an hour |
+| 12 | 0.84 Mbit/s, about 380 MB an hour | 0.11 Mbit/s, about 50 MB an hour |
 
-A full room makes the server send about 5 Mbit/s. To use less, lower `updatesPerSecond` or `trafficPerSecond`.
+A full room of 12 makes the server send about 10 Mbit/s. To use less, lower `updatesPerSecond` or `trafficPerSecond`.
 
 The server (`server/`) only passes messages on. Each vehicle in traffic is run by the game of the nearest player. Limits and marker colours are under `online` in `src/config.ts`.
 
@@ -160,11 +161,11 @@ braking, handling, body roll, stability and engine sound.
 | Tucson 2.0 | 181 | 11.1 | [auto-data](https://www.auto-data.net/en/hyundai-tucson-iii-2.0-mpi-153hp-shiftronic-51040) |
 | Sportage 2011 2.0 | 182 | 10.6 | [CarExpert](https://www.carexpert.com.au/kia/sportage/2011/si/powertrain-and-performance) |
 | Sportage L 2.0 | 180 | 11.7 | [Kia Russia](https://www.kia.ru/models/sportage/options/GYWD202220222J61FDD140/), same engine |
-| Sportage L HEV | 193 | 8.0 | [Ultimate Specs](https://www.ultimatespecs.com/car-specs/Kia/130086/Kia-Sportage-2022-16-T-GDi-Hybrid.html), same hybrid system |
+| Sportage L HEV | 220 (your choice) | 8.0 | 0 to 100 from [Ultimate Specs](https://www.ultimatespecs.com/car-specs/Kia/130086/Kia-Sportage-2022-16-T-GDi-Hybrid.html), same hybrid system |
 | Haval H6 HEV | 180 (limited) | 7.5 | [Sazgar launch](https://propakistani.pk/2022/11/17/sazgar-engineering-officially-launches-haval-h6-hybrid-in-pakistan/) |
 | Haval H6 GT PHEV | 190 (limited) | 4.8 | Haval claims [4.58](https://www.gwmanz.com/au/models/suv/haval-h6gt/), a [test](https://www.namwheels.com/sprint-review-2026-haval-h6-gt-1-5t-phev-ultra-luxury-4wd/) got 5.15 and a limiter near 190 |
 | Honda City 1.5 CVT | 190 | 10.8 | [Paul Tan](https://paultan.org/research/honda/city/gm6-facelift/1.5-v-2017/) |
-| Mercedes C63 AMG (2008) | 250 (limited) | 4.5 | [Paul Tan](https://paultan.org/2007/07/05/w204-mercedes-benz-c63-amg/) |
+| Mercedes C63 AMG (2008) | 300 (your choice, no limiter) | 4.5 | 0 to 100 from [Paul Tan](https://paultan.org/2007/07/05/w204-mercedes-benz-c63-amg/) |
 | Audi A6 3.0 TFSI | 250 (limited) | 5.5 | [auto-data](https://www.auto-data.net/en/audi-a6-limousine-4g-c7-3.0-tfsi-v6-310hp-quattro-s-tronic-18154) |
 | Fortuner 2.8 diesel | 180 | 11.3 | [CAR Magazine test](https://www.magzter.com/stories/automotive/CAR-South-Africa/FORTUNE-FAVOURS-THE-BRAVE) |
 | Prado 2025 2.4 Turbo | 170 | 10.3 | weakest source: one [owner's timed run](https://www.tiktok.com/@tim.mustafayev/video/7535147399157648696), [declared speed](https://mezha.ua/en/reviews/toyota-land-cruiser-prado-test-drive-the-best-version-of-yourself/) |

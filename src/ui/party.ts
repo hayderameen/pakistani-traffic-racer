@@ -1,5 +1,6 @@
 import type { Game } from '../sim/game';
 import { type Mate, Session } from '../online/session';
+import { listed } from './listed';
 import { initial, make } from './room';
 
 export const gapText = (metres: number) => {
@@ -13,7 +14,26 @@ export class PartyView {
   private list = make('div', 'party-list');
   private rows = new Map<string, { row: HTMLElement; gap: HTMLElement; dot: HTMLElement }>();
 
-  constructor(private session: Session, hud: HTMLElement, private route: HTMLElement) { hud.append(this.list); }
+  private room = Infinity;
+  private size = '';
+
+  constructor(private session: Session, private hud: HTMLElement, private route: HTMLElement) { hud.append(this.list); }
+
+  /** How many rows fit above the map or the steering buttons. Only measured again when the screen changes. */
+  private measure(): void {
+    const size = `${innerWidth}x${innerHeight} ${this.hud.className} ${this.rows.size}`;
+    const row = this.list.querySelector<HTMLElement>('div:not([hidden])');
+    if (size === this.size || !row?.offsetHeight) return;
+    this.size = size;
+    const box = this.list.getBoundingClientRect();
+    let end = innerHeight - 8;
+    for (const el of document.querySelectorAll('#map, #touch [data-key=left]')) {
+      const r = el.getBoundingClientRect();
+      if (r.height && r.top > box.top && r.left < box.left + 180) end = Math.min(end, r.top - 8);
+    }
+    const gap = parseFloat(getComputedStyle(this.list).rowGap) || 0;
+    this.room = Math.floor((end - box.top + gap) / (row.offsetHeight + gap));
+  }
 
   /** One row on the screen and one dot on the route line for each player. */
   show(): void {
@@ -50,11 +70,14 @@ export class PartyView {
     const mine = game.player.s;
     const far = (p: Mate) => (p.id === session.info!.you ? mine : p.state ? Session.where(p, now) : -1);
     const order = [...session.players].sort((a, b) => far(b) - far(a) || a.slot - b.slot);
+    this.measure();
+    const fits = listed(order.length, order.findIndex((p) => p.id === session.info!.you), this.room);
     order.forEach((p, place) => {
       const r = this.rows.get(p.id);
       if (!r) return;
       const you = p.id === session.info!.you;
       const s = Math.max(0, far(p));
+      r.row.hidden = !fits(place);
       const seen = you || !!p.state;
       r.dot.hidden = !seen;
       if (seen) r.dot.style.left = `${Math.min(100, (s / length) * 100).toFixed(2)}%`;

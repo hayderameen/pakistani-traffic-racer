@@ -128,8 +128,9 @@ export class Game {
     const n = own.length;
     const p = this.player;
     p.x = p.prevX = own[((n >> 1) + slot) % n].x;
-    p.s = p.prevS = (Math.floor(last / n) - Math.floor(slot / n)) * 8;
-    for (const v of this.traffic.pool) if (v.dir === 1 && v.s > -9 && v.s < 33) v.active = false;
+    const front = Math.floor(last / n) * 8;
+    p.s = p.prevS = front - Math.floor(slot / n) * 8;
+    for (const v of this.traffic.pool) if (v.dir === 1 && v.s > -9 && v.s < Math.max(24, front) + 9) v.active = false;
   }
 
   /** Joins a race that is already going: next to somebody, at their speed, and untouchable for a moment. */

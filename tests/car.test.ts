@@ -53,10 +53,24 @@ it('a car held back by a limiter is still pulling hard near top speed', () => {
     while (p.v < kmh * KMH && t < 200) { p.s = 2000; p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false); t += 1 / 60; }
     return t;
   };
-  expect(seconds('c63', 200)).toBeGreaterThan(11);
-  expect(seconds('c63', 200)).toBeLessThan(16);
-  expect(seconds('c63', 248)).toBeLessThan(35);
+  expect(seconds('audiA6', 248)).toBeLessThan(35);
   expect(seconds('havalGT', 100)).toBeCloseTo(4.8, 0);
+});
+
+it('the C63 has no limiter: strong to 200, then it takes a while to reach 300', () => {
+  const p = alone(car('c63'));
+  p.v = 0;
+  const at = [200, 290].map(() => 0);
+  for (let t = 0; t < 120; t += 1 / 60) {
+    p.s = 2000;
+    p.step(1 / 60, { ...idle, gas: true }, MAPS[0], false);
+    [200, 290].forEach((kmh, i) => { if (!at[i] && p.v >= kmh * KMH) at[i] = t; });
+  }
+  expect(at[0]).toBeGreaterThan(10);
+  expect(at[0]).toBeLessThan(16);
+  expect(at[1]).toBeGreaterThan(25);
+  expect(at[1]).toBeLessThan(40);
+  expect(p.v / KMH).toBeGreaterThan(299);
 });
 
 it('one normal lane change never rolls any car', () => {

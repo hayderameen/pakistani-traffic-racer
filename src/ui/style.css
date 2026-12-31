@@ -200,6 +200,7 @@ kbd { font: inherit; padding: 0 6px; border: 1px solid #fff8; border-radius: 3px
 .party-list span { font-variant-numeric: tabular-nums; }
 .party-list i { flex: none; width: 20px; height: 20px; font-size: 12px; }
 .party-list .away { opacity: .6; }
+.party-list > [hidden] { display: none; }
 #route .mate.you { z-index: 2; box-shadow: 0 0 0 2px #fff; }
 #route .line:has(.mate) #here, #route.endless u { display: none; }
 @media (max-width: 620px) {

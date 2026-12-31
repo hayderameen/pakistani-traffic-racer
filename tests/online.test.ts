@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { online, trafficLevels } from '../src/config';
 import { Motion, type Pose } from '../src/online/motion';
 import { MAPS } from '../src/sim/maps';
+import { listed } from '../src/ui/listed';
 // @ts-expect-error the server is plain JavaScript
 import { cleanName, Sessions } from '../server/sessions.mjs';
 // @ts-expect-error the server is plain JavaScript
@@ -265,5 +266,16 @@ describe('the real server', () => {
       expect((await fetch(`http://${base}${path}`)).status, path).toBeGreaterThanOrEqual(400);
     }
     expect((await fetch(`http://${base}/`, { method: 'POST' })).status).toBe(405);
+  });
+});
+
+describe('the list of players on a small screen', () => {
+  it('always has you and the leader, and never more rows than fit', () => {
+    for (let count = 1; count <= 12; count++) for (let me = 0; me < count; me++) for (let room = 2; room <= 12; room++) {
+      const rows = Array.from({ length: count }, (_, i) => i).filter(listed(count, me, room));
+      expect(rows).toContain(0);
+      expect(rows).toContain(me);
+      expect(rows).toHaveLength(Math.min(count, room));
+    }
   });
 });

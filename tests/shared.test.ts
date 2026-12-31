@@ -180,6 +180,15 @@ describe('friends’ cars on the road', () => {
       for (const p of spots) for (const q of spots) if (p !== q) expect(Math.abs(p.x - q.x) > 3 || Math.abs(p.s - q.s) > 7).toBe(true);
     }
   });
+  it('keep the whole grid clear of traffic', () => {
+    const last = online.colors.length - 1;
+    for (const map of MAPS) for (let seed = 1; seed <= 10; seed++) {
+      const g = new Game(map, CARS[3], seed, {}, trafficLevels.chaos);
+      g.grid(0, last);
+      const front = g.player.s;
+      expect(g.traffic.pool.some((v) => v.active && v.dir === 1 && v.s > -9 && v.s < front + 9), `${map.id} ${seed}`).toBe(false);
+    }
+  });
 });
 
 describe('joining a race beside a friend', () => {

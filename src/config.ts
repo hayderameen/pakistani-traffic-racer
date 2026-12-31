@@ -154,7 +154,10 @@ export const tune = {
 /** CO-OP ONLINE. The server in server/ reads this too: restart it after a change. */
 export const online = {
   /** Marker colours, one per player, so their number is also how many can play together */
-  colors: ['#ffc917', '#ff4d5e', '#38b6ff', '#5fe36a', '#ff8a1f', '#c07bff', '#ff7ad1', '#2fe0cf'],
+  colors: [
+    '#ffc917', '#ff4d5e', '#38b6ff', '#5fe36a', '#ff8a1f', '#c07bff',
+    '#ff7ad1', '#2fe0cf', '#ffffff', '#5b6cff', '#a8794f', '#c81fc8',
+  ],
   updatesPerSecond: 15, // how often your car's position is sent; the movement in between is worked out
   trafficPerSecond: 5, // how often the traffic you share is sent
   smoothing: 0.12, // seconds over which small corrections to a friend's car are hidden; higher = smoother, less exact
@@ -267,7 +270,7 @@ export const cars = {
     engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.42, rough: 0.34, bark: 0.2, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   sportageHev: {
-    name: 'Kia Sportage L HEV', topSpeedKmh: 193, zeroTo100: 8, reserve: 1.04, braking: 14.4, steerResponse: 9.4, grip: 0.82, bodyRoll: 1.12, stability: 2.05, suspension: 1.15,
+    name: 'Kia Sportage L HEV', topSpeedKmh: 220, zeroTo100: 8, reserve: 1.04, braking: 14.4, steerResponse: 9.4, grip: 0.82, bodyRoll: 1.12, stability: 2.05, suspension: 1.15,
     engine: { gearbox: 'auto' as Gearbox, cylinders: 4, idle: 700, redline: 6300, gears: 6, depth: 0.35, rough: 0.12, bark: 0.18, pops: 0, grunt: 0.35, bangs: 0, knock: 0, electric: 0.6, turbo: 0.6, volume: 0.85 },
   },
   havalH6: {
@@ -279,7 +282,7 @@ export const cars = {
     engine: { gearbox: 'cvt' as Gearbox, cylinders: 4, idle: 800, redline: 6600, gears: 1, depth: 0.3, rough: 0.3, bark: 0.2, pops: 0, grunt: 0.25, bangs: 0, knock: 0, electric: 0, turbo: 0, volume: 0.9 },
   },
   c63: {
-    name: 'Mercedes C63 AMG', topSpeedKmh: 250, zeroTo100: 4.5, reserve: 1.05, braking: 17, steerResponse: 11, grip: 1, bodyRoll: 0.6, stability: 2.9, suspension: 0.75,
+    name: 'Mercedes C63 AMG', topSpeedKmh: 300, zeroTo100: 4.5, reserve: 1, braking: 17, steerResponse: 11, grip: 1, bodyRoll: 0.6, stability: 2.9, suspension: 0.75,
     engine: { gearbox: 'sport' as Gearbox, cylinders: 8, idle: 700, redline: 7200, gears: 7, depth: 1, rough: 0.55, bark: 1, pops: 1, grunt: 0.75, bangs: 1, knock: 0, electric: 0, turbo: 0, volume: 1.25 },
   },
   audiA6: {
@@ -492,7 +495,7 @@ export const dashboards: Record<keyof typeof cars, Dashboard> = {
   tucson: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0c0e11', ink: '#ffffff', ring: '#b8c0c6', needle: '#ff3b30', glow: '#bfe0ff' },
   sportageOld: { layout: 'triple', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0d0d10', ink: '#f6f2f0', ring: '#a9aeb3', needle: '#ff3324', glow: '#ff4a3a' },
   sportage: { layout: 'twin', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.5, face: '#0a0c10', ink: '#f7f9fb', ring: '#6c7680', needle: '#ff4a30', glow: '#cfe6ff' },
-  sportageHev: { layout: 'brackets', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6, face: '#070b11', ink: '#f4f8fb', ring: '#35c6e0', needle: '#f4f8fb', glow: '#7fe6f6' },
+  sportageHev: { layout: 'brackets', speedMax: 240, speedStep: 20, rpmMax: 8, redFrom: 6, face: '#070b11', ink: '#f4f8fb', ring: '#35c6e0', needle: '#f4f8fb', glow: '#7fe6f6' },
   havalH6: { layout: 'crescent', speedMax: 220, speedStep: 20, rpmMax: 7, redFrom: 6, face: '#050a16', ink: '#f2f8ff', ring: '#2a7bff', needle: '#6fb4ff', glow: '#7fc0ff' },
   havalGT: { layout: 'crescent', speedMax: 240, speedStep: 20, rpmMax: 7, redFrom: 6, face: '#0d0708', ink: '#fff6f2', ring: '#ff5226', needle: '#ff9a6a', glow: '#ffab7f' },
   city: { layout: 'triple', speedMax: 220, speedStep: 20, rpmMax: 8, redFrom: 6.6, face: '#0b0f16', ink: '#f2f7ff', ring: '#3d8df0', needle: '#ff4632', glow: '#8fc8ff' },
